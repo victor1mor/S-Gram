@@ -1,0 +1,5 @@
+# Production library/CLI license gate is run with --exclude-dev --all-features.
+# The test-only SOCKS5 server and its protocol crate are GPL-3.0-or-later;
+# do not distribute those test executables under the project dual license.
+[licenses]
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0"]

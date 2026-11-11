@@ -1,0 +1,13 @@
+**/target
+**/*.rs.bk
+*.session
+*.session-*
+.env
+.env.*
+!.env.example
+
+# examples/ file to test changes, might contain sensitive information
+testbed.rs
+
+# scraped docs
+*.json

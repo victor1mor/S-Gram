@@ -1,0 +1,11 @@
+[package]
+name = "sgram-consumer-smoke"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+sgram-client = { git = "REPOSITORY_URL", rev = "REPOSITORY_REV" }
+sgram-session = { git = "REPOSITORY_URL", rev = "REPOSITORY_REV" }
+sgram-mtsender = { git = "REPOSITORY_URL", rev = "REPOSITORY_REV" }

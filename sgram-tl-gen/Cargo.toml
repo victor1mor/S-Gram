@@ -1,0 +1,20 @@
+[package]
+repository = "https://github.com/victor1mor/S-Gram"
+rust-version = "1.95"
+publish = false
+name = "sgram-tl-gen"
+version = "0.8.0"
+authors = ["S-Gram contributors"]
+license = "MIT OR Apache-2.0"
+description = """
+Rust code generator from Telegram's API definitions.
+"""
+keywords = ["telegram", "tl"]
+categories = []
+edition = "2024"
+
+[dependencies]
+sgram-tl-parser = { path = "../sgram-tl-parser", version = "1.2.0" }
+
+[dev-dependencies]
+toml = "0.9.8"

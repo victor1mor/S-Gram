@@ -1,0 +1,13 @@
+[workspace]
+members = [
+    "sgram",
+    "sgram-client",
+    "sgram-crypto",
+    "sgram-mtproto",
+    "sgram-mtsender",
+    "sgram-session",
+    "sgram-tl-gen",
+    "sgram-tl-parser",
+    "sgram-tl-types",
+]
+resolver = "2"

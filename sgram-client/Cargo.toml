@@ -1,0 +1,55 @@
+[package]
+repository = "https://github.com/victor1mor/S-Gram"
+rust-version = "1.95"
+publish = false
+name = "sgram-client"
+version = "0.10.0"
+authors = ["S-Gram contributors"]
+license = "MIT OR Apache-2.0"
+description = """
+A high level client to interact with Telegram's API.
+"""
+keywords = ["mtproto", "telegram", "tl"]
+categories = ["api-bindings"]
+edition = "2024"
+
+[features]
+markdown = ["pulldown-cmark"]
+html = ["html5ever"]
+proxy = ["sgram-mtsender/proxy"]
+parse_invite_link = ["url"]
+fs = ["tokio/fs"]
+default = ["fs"]
+
+[dependencies]
+chrono = "0.4.42"
+getrandom = "0.3.3"
+futures-util = { version = "0.3.31", default-features = false, features = [
+    "alloc"
+] }
+sgram-crypto = { path = "../sgram-crypto", version = "0.8.0" }
+sgram-mtsender = { path = "../sgram-mtsender", version = "0.8.2" }
+sgram-session = { path = "../sgram-session", version = "0.8.0", default-features = false }
+sgram-tl-types = { path = "../sgram-tl-types", version = "0.8.0", features = [
+    "tl-mtproto",
+] }
+html5ever = { version = "0.35.0", optional = true }
+log = "0.4.28"
+md5 = "0.8.0"
+mime_guess = "2.0.5"
+pin-project-lite = "0.2"
+pulldown-cmark = { version = "0.13.0", default-features = false, optional = true }
+tokio = { version = "1.47.1", default-features = false, features = [
+    "rt", "macros", "time"
+] }
+url = { version = "2.5.7", optional = true }
+
+[dev-dependencies]
+sgram-session = { path = "../sgram-session", features = ["sqlite-storage"] }
+tokio = { version = "1.47.1", default-features = false, features = [
+    "signal",
+] }
+simple_logger = { version = "5.0.0", default-features = false, features = [
+    "colors",
+] }
+toml = "0.9.8"

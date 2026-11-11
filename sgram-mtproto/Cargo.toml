@@ -1,0 +1,28 @@
+[package]
+repository = "https://github.com/victor1mor/S-Gram"
+rust-version = "1.95"
+publish = false
+name = "sgram-mtproto"
+version = "0.8.0"
+authors = ["S-Gram contributors"]
+license = "MIT OR Apache-2.0"
+description = """
+An implementation of the Mobile Transport Protocol.
+"""
+keywords = ["mtproto", "telegram", "tl"]
+categories = ["network-programming"]
+edition = "2024"
+
+[dependencies]
+bytes = "1.10.1"
+crc32fast = "1.5.0"
+flate2 = "1.1.4"
+getrandom = "0.3.3"
+sgram-crypto = { path = "../sgram-crypto", version = "0.8.0" }
+sgram-tl-types = { path = "../sgram-tl-types", version = "0.8.0", features = ["tl-mtproto"] }
+log = "0.4.28"
+num-bigint = "0.4.6"
+sha1 = "0.10.6"
+
+[dev-dependencies]
+toml = "0.9.8"

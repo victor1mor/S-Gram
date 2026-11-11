@@ -1,0 +1,35 @@
+[package]
+repository = "https://github.com/victor1mor/S-Gram"
+rust-version = "1.95"
+publish = false
+name = "sgram-session"
+version = "0.8.1"
+authors = ["S-Gram contributors"]
+license = "MIT OR Apache-2.0"
+description = """
+Different session storages for Telegram data.
+"""
+keywords = ["telegram", "tl"]
+categories = []
+edition = "2024"
+
+[dependencies]
+futures-core = "0.3.31"
+sgram-tl-types = { path = "../sgram-tl-types", version = "0.8.0" }
+log = "0.4.28"
+
+libsql = { version = "0.9.29", default-features = false, features = ["core"], optional = true }
+tokio = { version = "1.47.1", default-features = false, features = ["sync"] }
+
+serde = { version = "1", features = ["derive"], optional = true }
+serde_with = { version = "3", features = ["hex"], optional = true }
+
+[dev-dependencies]
+serde_json = "1.0.150"
+tokio = { version = "1.47.1", default-features = false, features = ["rt", "time"] }
+toml = "0.9.8"
+
+[features]
+default = ["sqlite-storage"]
+sqlite-storage = ["dep:libsql"]
+serde = ["dep:serde", "dep:serde_with"]
