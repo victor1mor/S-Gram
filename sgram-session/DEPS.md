@@ -31,9 +31,9 @@ _Optional._ Enables serialization and deserialization of configuration and sessi
 
 Used in tests to prove a session snapshot survives a serialization roundtrip.
 
-## serde_with
+## hex
 
-_Optional._ Provides custom serialization helpers
+_Optional._ Preserves the existing hexadecimal encoding of datacenter authentication keys in serialized session snapshots.
 
 ## tokio
 

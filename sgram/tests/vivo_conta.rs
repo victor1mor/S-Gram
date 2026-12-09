@@ -1,6 +1,28 @@
 mod conta_teste;
 
 #[tokio::test]
+#[ignore = "requer sessão de laboratório já autorizada"]
+async fn p01_camada_237() {
+    use sgram_client::tl;
+
+    assert_eq!(tl::LAYER, 237);
+    let sessao = conta_teste::abrir("SGRAM_CONTA_A").await;
+    let tl::enums::Config::Config(config) = sessao
+        .client
+        .invoke(&tl::functions::help::GetConfig {})
+        .await
+        .expect("Telegram não retornou help.getConfig");
+    assert!(config.this_dc > 0);
+    let conta = sessao
+        .client
+        .get_me()
+        .await
+        .expect("Telegram não retornou o usuário da sessão");
+    assert!(conta.is_self());
+    println!("P01: camada 237, help.getConfig e get_me OK");
+}
+
+#[tokio::test]
 #[ignore = "requer a conta de teste; rode com --include-ignored e SGRAM_LIVE=yes"]
 async fn f4_duas_sessoes() {
     conta_teste::verificar_ambiente();

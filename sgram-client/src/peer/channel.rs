@@ -38,7 +38,13 @@ impl Channel {
         use tl::enums::Chat as C;
 
         match chat {
-            C::Empty(_) | C::Chat(_) | C::Forbidden(_) => panic!("cannot create from group chat"),
+            C::Empty(_)
+            | C::Chat(_)
+            | C::Forbidden(_)
+            | C::Community(_)
+            | C::CommunityForbidden(_) => {
+                panic!("cannot create a broadcast channel from this chat")
+            }
             C::Channel(channel) => {
                 if channel.broadcast {
                     Self {
@@ -103,6 +109,10 @@ impl Channel {
                             send_paid_messages_stars: None,
                             forum_tabs: false,
                             linked_monoforum_id: None,
+                            in_news: false,
+                            forum_sidebar: false,
+                            linked_community_id: None,
+                            pinned_msg_id: None,
                         },
                         client: client.clone(),
                     }
@@ -208,6 +218,9 @@ impl Channel {
                 edit_stories: true,
                 delete_stories: true,
                 manage_direct_messages: true,
+                manage_ranks: true,
+                manage_linked_peers: true,
+                manage_welcome_messages: true,
             }),
             None => None,
         }

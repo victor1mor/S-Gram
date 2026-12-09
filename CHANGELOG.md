@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Update the Telegram API schema to layer 237 from Telegram Desktop 7.5.2. A live test verified
+  `help.getConfig` and `get_me` on an authenticated session.
+- Public timestamps and the `min_date` and `max_date` message filters use UTC
+  `time::OffsetDateTime`. Use `unix_timestamp()` for Unix seconds. Existing session snapshots
+  retain their hexadecimal authentication-key format.
+- Raw inline buttons now use `KeyboardInlineButton` and `InlineButtonType`. Raw join results
+  use `messages.ChatInviteJoinResult` with `Ok` and `WebView` variants. High-level button
+  builders and chat-join method signatures stay compatible.
+- Raw poll types use boxing for recursive fields. High-level media and poll accessors
+  retain their existing signatures.
+
 ## v1.2.0 — 2026-11-11
 
 - `sgram-client` 0.10.0: new `Client::download_message_media_from(message, offset, writer)` resumes a

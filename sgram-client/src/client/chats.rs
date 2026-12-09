@@ -116,9 +116,13 @@ impl ParticipantIter {
 
                 let chat = match full.full_chat {
                     tl::enums::ChatFull::Full(chat) => chat,
-                    tl::enums::ChatFull::ChannelFull(_) => panic!(
-                        "API returned ChannelFull even though messages::GetFullChat was used"
-                    ),
+                    tl::enums::ChatFull::ChannelFull(_) | tl::enums::ChatFull::CommunityFull(_) => {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "expected a small-group chat from messages.getFullChat",
+                        )
+                        .into());
+                    }
                 };
 
                 // Don't actually care for the chats, just the users.
@@ -377,23 +381,34 @@ impl ProfilePhotoIter {
     }
 }
 
-fn updates_to_chat(client: &Client, id: Option<i64>, updates: tl::enums::Updates) -> Option<Peer> {
-    use tl::enums::Updates;
+fn joined_chat(
+    client: &Client,
+    id: Option<i64>,
+    result: tl::enums::messages::ChatInviteJoinResult,
+) -> Result<Option<Peer>, InvocationError> {
+    use tl::enums::{Updates, messages::ChatInviteJoinResult};
 
-    let chats = match updates {
+    let ChatInviteJoinResult::Ok(result) = result else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "joining this chat requires a WebView verification",
+        )
+        .into());
+    };
+
+    let chats = match result.updates {
         Updates::Combined(updates) => Some(updates.chats),
         Updates::Updates(updates) => Some(updates.chats),
         _ => None,
     };
 
-    match chats {
-        Some(chats) => match id {
-            Some(id) => chats.into_iter().find(|chat| chat.id() == id),
-            None => chats.into_iter().next(),
-        },
-        None => None,
-    }
-    .map(|chat| Peer::from_raw(client, chat))
+    Ok(chats
+        .and_then(|chats| {
+            chats
+                .into_iter()
+                .find(|chat| id.is_none_or(|id| chat.id() == id))
+        })
+        .map(|chat| Peer::from_raw(client, chat)))
 }
 
 /// Method implementations related to dealing with peers.
@@ -881,12 +896,12 @@ impl Client {
         invite_link: &str,
     ) -> Result<Option<Peer>, InvocationError> {
         match Self::parse_invite_link(invite_link) {
-            Some(hash) => Ok(updates_to_chat(
+            Some(hash) => joined_chat(
                 self,
                 None,
                 self.invoke(&tl::functions::messages::ImportChatInvite { hash })
                     .await?,
-            )),
+            ),
             None => Err(InvocationError::Rpc(RpcError {
                 code: 400,
                 name: "INVITE_HASH_INVALID".to_string(),
@@ -910,12 +925,15 @@ impl Client {
     ) -> Result<Option<Peer>, InvocationError> {
         let chat: PeerRef = chat.into();
         let channel = chat.into();
-        Ok(updates_to_chat(
+        joined_chat(
             self,
             Some(chat.id.bare_id()),
-            self.invoke(&tl::functions::channels::JoinChannel { channel })
-                .await?,
-        ))
+            self.invoke(&tl::functions::channels::JoinChannel {
+                for_news: false,
+                channel,
+            })
+            .await?,
+        )
     }
 
     /// Send a message action (such as typing, uploading photo, or viewing an emoji interaction)

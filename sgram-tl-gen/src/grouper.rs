@@ -42,9 +42,9 @@ pub(crate) fn group_types_by_ns(definitions: &[Definition]) -> HashMap<Option<St
         .filter(|d| d.category == Category::Types && !d.ty.generic_ref)
         .for_each(|d| {
             // We currently only handle zero or one namespace.
-            assert!(d.namespace.len() <= 1);
+            assert!(d.ty.namespace.len() <= 1);
             result
-                .entry(d.namespace.first().cloned())
+                .entry(d.ty.namespace.first().cloned())
                 .or_default()
                 .push(&d.ty);
         });

@@ -337,7 +337,9 @@ async fn run(options: Options) -> Result<()> {
                 println!(
                     "{}\t{}\t{}\t{}",
                     message.id(),
-                    message.date(),
+                    message.date().format(time::macros::format_description!(
+                        "[year]-[month]-[day] [hour]:[minute]:[second] UTC"
+                    ))?,
                     safe_text(message.text()),
                     if message
                         .media()

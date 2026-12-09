@@ -42,7 +42,7 @@ impl AdminRightsBuilderInner {
                     channel: self.peer_ref.into(),
                     user_id: self.user.clone(),
                     admin_rights: tl::enums::ChatAdminRights::Rights(self.rights.clone()),
-                    rank: self.rank.clone(),
+                    rank: Some(self.rank.clone()),
                 })
                 .await
                 .map(drop)
@@ -136,6 +136,9 @@ impl<F: Future<Output = BuilderRes>> AdminRightsBuilder<F> {
                     edit_stories: false,
                     delete_stories: false,
                     manage_direct_messages: false,
+                    manage_ranks: false,
+                    manage_linked_peers: false,
+                    manage_welcome_messages: false,
                 },
             }),
             fut_gen,
@@ -209,6 +212,9 @@ impl<F: Future<Output = BuilderRes>> AdminRightsBuilder<F> {
                         edit_stories: true,
                         delete_stories: true,
                         manage_direct_messages: true, // TODO check it
+                        manage_ranks: false,
+                        manage_linked_peers: false,
+                        manage_welcome_messages: false,
                     };
                     break;
                 }
@@ -418,6 +424,9 @@ impl<F: Future<Output = BuilderRes>> BannedRightsBuilder<F> {
                     send_voices: false,
                     send_docs: false,
                     send_plain: false,
+                    edit_rank: false,
+                    send_reactions: false,
+                    manage_linked_peers: false,
                     until_date: 0,
                 },
             }),

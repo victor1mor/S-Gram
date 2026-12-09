@@ -22,14 +22,14 @@ libsql = { version = "0.9.29", default-features = false, features = ["core"], op
 tokio = { version = "1.47.1", default-features = false, features = ["sync"] }
 
 serde = { version = "1", features = ["derive"], optional = true }
-serde_with = { version = "3", features = ["hex"], optional = true }
+hex = { version = "0.4.3", optional = true }
 
 [dev-dependencies]
-serde_json = "1.0.150"
+serde_json = "1.0.157"
 tokio = { version = "1.47.1", default-features = false, features = ["rt", "time"] }
 toml = "0.9.8"
 
 [features]
 default = ["sqlite-storage"]
 sqlite-storage = ["dep:libsql"]
-serde = ["dep:serde", "dep:serde_with"]
+serde = ["dep:serde", "dep:hex"]

@@ -10,10 +10,10 @@ use std::fmt;
 #[cfg(feature = "fs")]
 use std::{io, path::Path};
 
-use chrono::{DateTime, Utc};
 use sgram_mtsender::InvocationError;
 use sgram_session::types::{PeerId, PeerKind, PeerRef};
 use sgram_tl_types as tl;
+use time::OffsetDateTime;
 
 use super::{InputMessage, InputReactions};
 use crate::Client;
@@ -97,6 +97,9 @@ impl Message {
                         quote_entities: None,
                         quote_offset: None,
                         todo_item_id: None,
+                        reply_to_ephemeral: false,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -125,6 +128,9 @@ impl Message {
                 suggested_post: None,
                 schedule_repeat_period: None,
                 summary_from_language: None,
+                from_rank: None,
+                guestchat_via_from: None,
+                rich_message: None,
             }),
             fetched_in: Some(peer),
             client: client.clone(),
@@ -329,7 +335,7 @@ impl Message {
     }
 
     /// The date when this message was produced.
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> OffsetDateTime {
         utils::date(self.date_timestamp())
     }
 
@@ -519,7 +525,7 @@ impl Message {
     }
 
     /// The date when this message was last edited.
-    pub fn edit_date(&self) -> Option<DateTime<Utc>> {
+    pub fn edit_date(&self) -> Option<OffsetDateTime> {
         match &self.raw {
             tl::enums::Message::Empty(_) => None,
             tl::enums::Message::Message(message) => message.edit_date.map(utils::date),
@@ -910,6 +916,9 @@ mod tests {
             suggested_post: None,
             schedule_repeat_period: None,
             summary_from_language: None,
+            from_rank: None,
+            guestchat_via_from: None,
+            rich_message: None,
         });
 
         let mut msg = Message::from_raw(&client, raw_msg, Some(peer_ref), client.empty_peer_map());

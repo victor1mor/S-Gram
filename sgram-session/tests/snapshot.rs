@@ -10,7 +10,7 @@
 #![cfg(feature = "serde")]
 
 use sgram_session::storages::MemorySession;
-use sgram_session::types::{PeerAuth, PeerId, PeerInfo};
+use sgram_session::types::{DcOption, PeerAuth, PeerId, PeerInfo};
 use sgram_session::{Session, SessionData};
 
 #[test]
@@ -41,4 +41,37 @@ async fn roundtrip() {
     assert_eq!(restored.snapshot().dc_options.len(), 5);
     let peer = restored.peer(PeerId::user(1234)).await.unwrap().unwrap();
     assert_eq!(peer.auth().map(|auth| auth.hash()), Some(99));
+}
+
+#[test]
+fn datacenter_snapshot_keeps_legacy_hex_auth_key() {
+    let mut legacy = serde_json::json!({
+        "id": 4,
+        "ipv4": "127.0.0.1:443",
+        "ipv6": "[::1]:443",
+        "auth_key": "AB".repeat(256),
+    });
+    let dc: DcOption = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(dc.auth_key, Some([0xab; 256]));
+    assert_eq!(
+        serde_json::to_value(dc).unwrap()["auth_key"],
+        "ab".repeat(256)
+    );
+
+    legacy["auth_key"] = serde_json::Value::Null;
+    assert!(
+        serde_json::from_value::<DcOption>(legacy.clone())
+            .unwrap()
+            .auth_key
+            .is_none()
+    );
+    legacy.as_object_mut().unwrap().remove("auth_key");
+    assert!(
+        serde_json::from_value::<DcOption>(legacy.clone())
+            .unwrap()
+            .auth_key
+            .is_none()
+    );
+    legacy["auth_key"] = serde_json::json!("ab");
+    assert!(serde_json::from_value::<DcOption>(legacy).is_err());
 }

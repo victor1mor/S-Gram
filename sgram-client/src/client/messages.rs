@@ -10,16 +10,16 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, FixedOffset};
 use log::{Level, log_enabled, warn};
 use sgram_mtsender::InvocationError;
 use sgram_session::types::{PeerAuth, PeerId, PeerKind, PeerRef};
 use sgram_tl_types::{self as tl, enums::InputPeer};
+use time::OffsetDateTime;
 
 use super::{Client, IterBuffer};
 use crate::media::{InputMedia, Media};
 use crate::message::{InputMessage, InputReactions, Message};
-use crate::utils::{generate_random_id, generate_random_ids};
+use crate::utils::{generate_random_id, generate_random_ids, timestamp};
 
 async fn map_random_ids_to_messages(
     client: &Client,
@@ -321,38 +321,38 @@ impl SearchIter {
     /// Returns only messages with date bigger than date_time.
     ///
     /// ```
-    /// use chrono::DateTime;
+    /// use time::OffsetDateTime;
     ///
     /// # async fn f(peer: sgram_session::types::PeerRef, client: sgram_client::Client) -> Result<(), Box<dyn std::error::Error>> {
     /// // Search messages sent after Jan 1st, 2021
-    /// let min_date = DateTime::parse_from_rfc3339("2021-01-01T00:00:00-00:00").unwrap();
+    /// let min_date = OffsetDateTime::from_unix_timestamp(1_609_459_200)?;
     ///
     /// let mut messages = client.search_messages(peer).min_date(&min_date);
     ///
     /// # Ok(())
     /// # }
     /// ```
-    pub fn min_date(mut self, date_time: &DateTime<FixedOffset>) -> Self {
-        self.request.min_date = date_time.timestamp() as i32;
+    pub fn min_date(mut self, date_time: &OffsetDateTime) -> Self {
+        self.request.min_date = timestamp(date_time);
         self
     }
 
     /// Returns only messages with date smaller than date_time
     ///
     /// ```
-    /// use chrono::DateTime;
+    /// use time::OffsetDateTime;
     ///
     /// # async fn f(peer: sgram_session::types::PeerRef, client: sgram_client::Client) -> Result<(), Box<dyn std::error::Error>> {
     /// // Search messages sent before Dec, 25th 2022
-    /// let max_date = DateTime::parse_from_rfc3339("2022-12-25T00:00:00-00:00").unwrap();
+    /// let max_date = OffsetDateTime::from_unix_timestamp(1_671_926_400)?;
     ///
     /// let mut messages = client.search_messages(peer).max_date(&max_date);
     ///
     /// # Ok(())
     /// # }
     /// ```
-    pub fn max_date(mut self, date_time: &DateTime<FixedOffset>) -> Self {
-        self.request.max_date = date_time.timestamp() as i32;
+    pub fn max_date(mut self, date_time: &OffsetDateTime) -> Self {
+        self.request.max_date = timestamp(date_time);
         self
     }
 
@@ -418,6 +418,7 @@ impl GlobalSearchIter {
                 broadcasts_only: false,
                 groups_only: false,
                 users_only: false,
+                community: None,
             },
         )
     }
@@ -657,6 +658,8 @@ impl Client {
                         quote_offset: None,
                         monoforum_peer_id: None,
                         todo_item_id: None,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -695,6 +698,8 @@ impl Client {
                         quote_offset: None,
                         monoforum_peer_id: None,
                         todo_item_id: None,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -713,6 +718,7 @@ impl Client {
                 allow_paid_floodskip: false,
                 allow_paid_stars: None,
                 suggested_post: None,
+                rich_message: None,
             })
             .await
         }?;
@@ -855,6 +861,8 @@ impl Client {
                         quote_offset: None,
                         monoforum_peer_id: None,
                         todo_item_id: None,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -910,6 +918,7 @@ impl Client {
             schedule_date: new_message.schedule_date,
             schedule_repeat_period: None,
             quick_reply_shortcut_id: None,
+            rich_message: None,
         })
         .await?;
 
@@ -1076,6 +1085,7 @@ impl Client {
             with_my_score: false,
             drop_author: false,
             drop_media_captions: false,
+            from_ephemeral: false,
             from_peer: source.into().into(),
             id: message_ids.to_vec(),
             random_id: generate_random_ids(message_ids.len()),

@@ -44,9 +44,9 @@ Needed when uploading files to Telegram.
 Used to guess the mime-type of uploaded files when sending media unless the user explicitly sets
 the mime-type themselves. The mime-type is required by Telegram.
 
-## chrono
+## time
 
-Used for defining date types (for example, accessing the date of when a message was sent).
+Represents Telegram timestamps as UTC instants and supplies the date bounds for message searches.
 
 ## simple_logger
 

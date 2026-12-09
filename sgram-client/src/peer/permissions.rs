@@ -6,8 +6,8 @@
 // option. This file may not be copied, modified, or distributed
 // except according to those terms.
 
-use chrono::{DateTime, Utc};
 use sgram_tl_types as tl;
+use time::OffsetDateTime;
 
 use crate::utils;
 
@@ -43,6 +43,9 @@ impl Permissions {
                 edit_stories: true,
                 delete_stories: true,
                 manage_direct_messages: true,
+                manage_ranks: true,
+                manage_linked_peers: true,
+                manage_welcome_messages: true,
             },
         }
     }
@@ -145,7 +148,7 @@ impl Restrictions {
         self.raw.pin_messages
     }
 
-    pub fn due(&self) -> DateTime<Utc> {
+    pub fn due(&self) -> OffsetDateTime {
         utils::date(self.raw.until_date)
     }
 }

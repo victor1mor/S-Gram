@@ -505,6 +505,20 @@ impl<'a> From<&'a tl::enums::Chat> for PeerRef {
             Chat::Forbidden(chat) => <Self as From<&_>>::from(chat),
             Chat::Channel(channel) => <Self as From<&_>>::from(channel),
             Chat::ChannelForbidden(channel) => <Self as From<&_>>::from(channel),
+            Chat::Community(community) => Self {
+                id: PeerId::channel(community.id),
+                auth: community
+                    .access_hash
+                    .map(PeerAuth::from_hash)
+                    .unwrap_or_default(),
+            },
+            Chat::CommunityForbidden(community) => Self {
+                id: PeerId::channel(community.id),
+                auth: community
+                    .access_hash
+                    .map(PeerAuth::from_hash)
+                    .unwrap_or_default(),
+            },
         }
     }
 }
@@ -710,6 +724,19 @@ impl<'a> From<&'a tl::enums::Chat> for PeerInfo {
             tl::enums::Chat::ChannelForbidden(channel) => {
                 <Self as From<&tl::types::ChannelForbidden>>::from(channel)
             }
+            tl::enums::Chat::Community(community) => Self::Channel {
+                id: community.id,
+                auth: community
+                    .access_hash
+                    .filter(|_| !community.min)
+                    .map(PeerAuth::from_hash),
+                kind: None,
+            },
+            tl::enums::Chat::CommunityForbidden(community) => Self::Channel {
+                id: community.id,
+                auth: community.access_hash.map(PeerAuth::from_hash),
+                kind: None,
+            },
         }
     }
 }

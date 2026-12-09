@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::thread;
 use std::time::SystemTime;
 
-use chrono::{DateTime, Utc};
 use sgram_tl_types as tl;
+use time::OffsetDateTime;
 
 // This atomic isn't for anything critical, just to generate unique IDs without locks.
 // The worst that can happen if the load and store orderings are wrong is that the IDs
@@ -41,8 +41,13 @@ pub(crate) fn generate_random_ids(n: usize) -> Vec<i64> {
     (0..n).map(|_| generate_random_id()).collect()
 }
 
-pub(crate) fn date(date: i32) -> DateTime<Utc> {
-    DateTime::<Utc>::from_timestamp(date as i64, 0).expect("date out of range")
+pub(crate) fn date(date: i32) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp(i64::from(date)).expect("i32 timestamp always fits")
+}
+
+pub(crate) fn timestamp(date: &OffsetDateTime) -> i32 {
+    date.unix_timestamp()
+        .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 pub(crate) fn extract_password_parameters(
@@ -61,5 +66,22 @@ pub(crate) fn peer_from_message(message: &tl::enums::Message) -> Option<tl::enum
         tl::enums::Message::Empty(message) => message.peer_id.clone(),
         tl::enums::Message::Message(message) => Some(message.peer_id.clone()),
         tl::enums::Message::Service(message) => Some(message.peer_id.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn telegram_dates_convert_in_utc_without_wrapping() {
+        for expected in [i32::MIN, -1, 0, 1, i32::MAX] {
+            assert_eq!(date(expected).offset(), time::UtcOffset::UTC);
+            assert_eq!(timestamp(&date(expected)), expected);
+        }
+        for (beyond, limit) in [(i32::MIN, -1), (i32::MAX, 1)] {
+            let instant = OffsetDateTime::from_unix_timestamp(i64::from(beyond) + limit).unwrap();
+            assert_eq!(timestamp(&instant), beyond);
+        }
     }
 }

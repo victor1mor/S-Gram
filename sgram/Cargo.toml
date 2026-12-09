@@ -16,6 +16,7 @@ sgram-client = { path = "../sgram-client", version = "0.10.0" }
 sgram-mtsender = { path = "../sgram-mtsender", version = "0.8.2" }
 sgram-session = { path = "../sgram-session", version = "0.8.1" }
 tempfile = "3.23"
+time = { version = "0.3.55", features = ["formatting", "macros"] }
 tokio = { version = "1.47.1", features = ["rt"] }
 rpassword = "7.5.4"
 

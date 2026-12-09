@@ -17,7 +17,6 @@ pub use crate::peer::{ChannelKind, PeerAuth, PeerId, PeerInfo, PeerKind, PeerRef
 /// This is very similar to Telegram's own `dcOption` type, except it also
 /// contains the permanent authentication key and serves as a stable interface.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", serde_with::serde_as)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DcOption {
     /// Datacenter identifier.
@@ -36,12 +35,31 @@ pub struct DcOption {
     /// Permanent authentication key generated for encrypted communication with this datacenter.
     ///
     /// A logged-in user may or not be bound to this authentication key.
-    #[cfg(not(feature = "serde"))]
+    #[cfg_attr(feature = "serde", serde(default, with = "auth_key_hex"))]
     pub auth_key: Option<[u8; 256]>,
+}
 
-    #[cfg(feature = "serde")]
-    #[serde_as(as = "Option<serde_with::hex::Hex>")]
-    pub auth_key: Option<[u8; 256]>,
+#[cfg(feature = "serde")]
+mod auth_key_hex {
+    use serde::{Deserialize, Serialize, de::Error as _};
+
+    pub fn serialize<S: serde::Serializer>(
+        key: &Option<[u8; 256]>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        key.as_ref().map(hex::encode).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<[u8; 256]>, D::Error> {
+        let Some(encoded) = Option::<String>::deserialize(deserializer)? else {
+            return Ok(None);
+        };
+        let mut key = [0; 256];
+        hex::decode_to_slice(encoded, &mut key).map_err(D::Error::custom)?;
+        Ok(Some(key))
+    }
 }
 
 /// Full update state needed to process updates in order without gaps.

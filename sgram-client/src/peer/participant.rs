@@ -6,9 +6,9 @@
 // option. This file may not be copied, modified, or distributed
 // except according to those terms.
 
-use chrono::{DateTime, Utc};
 use sgram_session::types::PeerId;
 use sgram_tl_types as tl;
+use time::OffsetDateTime;
 
 use super::{Peer, PeerMap, Permissions, Restrictions};
 use crate::{peer::User, utils};
@@ -92,7 +92,7 @@ impl Participant {
 
 impl Normal {
     /// Date when the participant joined.
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> OffsetDateTime {
         utils::date(self.date)
     }
 
@@ -129,7 +129,7 @@ impl Admin {
         self.promoted_by.map(PeerId::user)
     }
 
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> OffsetDateTime {
         utils::date(self.date)
     }
 
@@ -154,7 +154,7 @@ impl Banned {
         PeerId::user(self.kicked_by)
     }
 
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> OffsetDateTime {
         utils::date(self.date)
     }
 
@@ -302,6 +302,7 @@ mod tests {
                 peer: tl::enums::Peer::Channel(tl::types::PeerChannel { channel_id }),
                 kicked_by: 999,
                 date: 100000,
+                rank: None,
                 banned_rights: tl::enums::ChatBannedRights::Rights(tl::types::ChatBannedRights {
                     view_messages: true,
                     send_messages: true,
@@ -323,6 +324,9 @@ mod tests {
                     send_voices: true,
                     send_docs: true,
                     send_plain: true,
+                    edit_rank: true,
+                    send_reactions: true,
+                    manage_linked_peers: true,
                     until_date: 0,
                 }),
             });
@@ -342,6 +346,7 @@ mod tests {
                 peer: tl::enums::Peer::Channel(tl::types::PeerChannel { channel_id: 99999 }),
                 kicked_by: 999,
                 date: 100000,
+                rank: None,
                 banned_rights: tl::enums::ChatBannedRights::Rights(tl::types::ChatBannedRights {
                     view_messages: true,
                     send_messages: true,
@@ -363,6 +368,9 @@ mod tests {
                     send_voices: true,
                     send_docs: true,
                     send_plain: true,
+                    edit_rank: true,
+                    send_reactions: true,
+                    manage_linked_peers: true,
                     until_date: 0,
                 }),
             });
