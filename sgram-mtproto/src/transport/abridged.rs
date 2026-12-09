@@ -73,7 +73,11 @@ impl Transport for Abridged {
 
         let header_len;
         let len = buffer[0];
-        let len = if len < 127 {
+        let len = if len == 0 || len > 127 {
+            return Err(Error::BadLen {
+                got: i32::from(len),
+            });
+        } else if len < 127 {
             header_len = 1;
             len as i32
         } else {
@@ -82,7 +86,7 @@ impl Transport for Abridged {
             }
 
             header_len = 4;
-            i32::from_le_bytes(buffer[0..4].try_into().unwrap()) >> 8
+            (u32::from_le_bytes(buffer[0..4].try_into().unwrap()) >> 8) as i32
         };
 
         let len = len * 4;
@@ -90,11 +94,11 @@ impl Transport for Abridged {
             return Err(Error::MissingBytes);
         }
 
-        if header_len == 1 && len >= 4 {
-            let data = i32::from_le_bytes(buffer[1..5].try_into().unwrap());
+        if len == 4 {
+            let data = i32::from_le_bytes(buffer[header_len as usize..][..4].try_into().unwrap());
             if data < 0 {
                 return Err(Error::BadStatus {
-                    status: (-data) as u32,
+                    status: data.unsigned_abs(),
                 });
             }
         }
@@ -221,5 +225,13 @@ mod tests {
             transport.unpack(&mut buffer[..]),
             Err(Error::BadStatus { status: 404 })
         );
+    }
+    #[test]
+    fn negative_auth_key_prefix_is_not_a_transport_error() {
+        let mut transport = Abridged::new();
+        let mut frame = [0xff; 25];
+        frame[0] = 6;
+        let offset = transport.unpack(&mut frame).unwrap();
+        assert_eq!(offset.data_range, 1..25);
     }
 }

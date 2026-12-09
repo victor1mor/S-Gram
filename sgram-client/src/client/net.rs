@@ -14,7 +14,10 @@ use std::time::Duration;
 use log::info;
 use sgram_mtsender::{InvocationError, SenderPoolFatHandle};
 use sgram_tl_types::{self as tl, Deserializable};
-use tokio::{sync::Mutex, time::sleep};
+use tokio::{
+    sync::Mutex,
+    time::{Instant, sleep, timeout_at},
+};
 
 use super::{Client, ClientConfiguration, ClientInner, RetryContext};
 
@@ -97,9 +100,26 @@ impl Client {
         request: &R,
     ) -> Result<R::Return, InvocationError> {
         let dc_id = self.0.session.home_dc_id();
-        self.do_invoke_in_dc(dc_id, request.to_bytes())
-            .await
-            .and_then(|body| R::Return::from_bytes(&body).map_err(|e| e.into()))
+        let response = match self.invoke_in_dc(dc_id, request).await {
+            Err(InvocationError::Rpc(error)) if error.code == 303 && error.is("USER_MIGRATE") => {
+                let target = self.migration_target(dc_id, error.value)?;
+                let response = match self.invoke_in_dc(target, request).await {
+                    Err(error) if error.is("AUTH_KEY_UNREGISTERED") => {
+                        self.copy_auth_to_dc(target).await?;
+                        self.invoke_in_dc(target, request).await?
+                    }
+                    result => result?,
+                };
+
+                if self.0.session.home_dc_id() == dc_id {
+                    self.0.session.set_home_dc_id(target).await?;
+                    self.0.handle.disconnect_from_dc(dc_id);
+                }
+                response
+            }
+            result => result?,
+        };
+        Ok(response)
     }
 
     /// Like [`Self::invoke`], but in the specified DC.
@@ -126,9 +146,10 @@ impl Client {
         dc_id: i32,
         request_body: Vec<u8>,
     ) -> Result<Vec<u8>, InvocationError> {
-        tokio::time::timeout(
-            Duration::from_secs(120),
-            self.invoke_with_retries(dc_id, request_body),
+        let deadline = Instant::now() + Duration::from_secs(120);
+        timeout_at(
+            deadline,
+            self.invoke_with_retries(dc_id, request_body, deadline),
         )
         .await
         .map_err(|_| {
@@ -143,6 +164,7 @@ impl Client {
         &self,
         dc_id: i32,
         request_body: Vec<u8>,
+        deadline: Instant,
     ) -> Result<Vec<u8>, InvocationError> {
         let mut retry_context = RetryContext {
             fail_count: NonZeroU32::new(1).unwrap(),
@@ -158,6 +180,12 @@ impl Client {
                 .await
             {
                 Ok(response) => break Ok(response),
+                Err(InvocationError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut => {
+                    break Err(InvocationError::Io(error));
+                }
+                Err(InvocationError::DeliveryUnknown(error)) if !safe_to_repeat(&request_body) => {
+                    break Err(InvocationError::DeliveryUnknown(error));
+                }
                 Err(e) => {
                     retry_context.error = e;
                     match self
@@ -167,6 +195,13 @@ impl Client {
                         .should_retry(&retry_context)
                     {
                         ControlFlow::Continue(delay) => {
+                            let Some(delay) = retry_delay(
+                                &retry_context.error,
+                                delay,
+                                deadline.saturating_duration_since(Instant::now()),
+                            ) else {
+                                break Err(retry_context.error);
+                            };
                             info!(
                                 "sleeping on {} for {:?} before retrying",
                                 retry_context.error, delay,
@@ -183,6 +218,17 @@ impl Client {
         }
     }
 
+    pub(crate) fn migration_target(
+        &self,
+        from: i32,
+        value: Option<u32>,
+    ) -> Result<i32, InvocationError> {
+        value
+            .and_then(|value| i32::try_from(value).ok())
+            .filter(|&id| id > 0 && id != from && self.0.session.dc_option(id).is_some())
+            .ok_or(InvocationError::InvalidDc)
+    }
+
     pub(crate) async fn copy_auth_to_dc(&self, target_dc_id: i32) -> Result<(), InvocationError> {
         let mut auth_copied_to_dcs = self.0.auth_copied_to_dcs.lock().await;
         if auth_copied_to_dcs.contains(&target_dc_id) {
@@ -195,9 +241,12 @@ impl Client {
         }
 
         let tl::enums::auth::ExportedAuthorization::Authorization(exported_auth) = self
-            .invoke(&tl::functions::auth::ExportAuthorization {
-                dc_id: target_dc_id,
-            })
+            .invoke_in_dc(
+                home_dc_id,
+                &tl::functions::auth::ExportAuthorization {
+                    dc_id: target_dc_id,
+                },
+            )
             .await?;
 
         self.invoke_in_dc(
@@ -212,5 +261,97 @@ impl Client {
         auth_copied_to_dcs.push(target_dc_id);
 
         Ok(())
+    }
+}
+
+fn safe_to_repeat(body: &[u8]) -> bool {
+    use tl::Identifiable;
+    use tl::functions::{Ping, help, messages, upload, users};
+
+    let Some(id) = body.first_chunk().map(|id| u32::from_le_bytes(*id)) else {
+        return false;
+    };
+    // ponytail: Only retry reviewed reads and mutations deduplicated by the serialized random IDs.
+    // To cover more raw or wrapped RPCs, review each method's Telegram contract first.
+    matches!(
+        id,
+        Ping::CONSTRUCTOR_ID
+            | help::GetConfig::CONSTRUCTOR_ID
+            | users::GetUsers::CONSTRUCTOR_ID
+            | messages::GetHistory::CONSTRUCTOR_ID
+            | upload::GetFile::CONSTRUCTOR_ID
+            | messages::SendMessage::CONSTRUCTOR_ID
+            | messages::SendMedia::CONSTRUCTOR_ID
+            | messages::SendMultiMedia::CONSTRUCTOR_ID
+            | messages::ForwardMessages::CONSTRUCTOR_ID
+    )
+}
+
+fn retry_delay(
+    error: &InvocationError,
+    requested: Duration,
+    remaining: Duration,
+) -> Option<Duration> {
+    let delay = match error {
+        InvocationError::Rpc(error) if error.code == 420 => {
+            requested.max(Duration::from_secs(u64::from(error.value?)))
+        }
+        _ => requested,
+    };
+    (delay < remaining).then_some(delay)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sgram_mtsender::{RpcError, SenderPool};
+    use sgram_session::storages::MemorySession;
+
+    #[test]
+    fn respects_server_wait_even_with_a_custom_policy_and_preserves_excessive_waits() {
+        let wait = InvocationError::Rpc(RpcError {
+            code: 420,
+            name: "FLOOD_WAIT".into(),
+            value: Some(10),
+            caused_by: None,
+        });
+        assert_eq!(
+            retry_delay(&wait, Duration::ZERO, Duration::from_secs(11)),
+            Some(Duration::from_secs(10)),
+        );
+        assert_eq!(
+            retry_delay(&wait, Duration::ZERO, Duration::from_secs(10)),
+            None,
+        );
+        assert_eq!(
+            retry_delay(&wait, Duration::from_secs(12), Duration::from_secs(15)),
+            Some(Duration::from_secs(12)),
+        );
+    }
+
+    #[test]
+    fn migration_requires_a_distinct_known_datacenter() {
+        let pool = SenderPool::new(Arc::new(MemorySession::default()), 1);
+        let client = Client::new(pool.handle);
+        assert_eq!(client.migration_target(1, Some(2)).unwrap(), 2);
+        for value in [None, Some(0), Some(1), Some(100), Some(u32::MAX)] {
+            assert!(matches!(
+                client.migration_target(1, value),
+                Err(InvocationError::InvalidDc)
+            ));
+        }
+    }
+
+    #[test]
+    fn uncertain_delivery_does_not_allow_repeating_unreviewed_mutations() {
+        use tl::functions::{Ping, auth, messages};
+        use tl::{Identifiable, Serializable};
+
+        assert!(safe_to_repeat(&Ping { ping_id: 0 }.to_bytes()));
+        assert!(safe_to_repeat(
+            &messages::SendMessage::CONSTRUCTOR_ID.to_le_bytes()
+        ));
+        assert!(!safe_to_repeat(&auth::LogOut {}.to_bytes()));
+        assert!(!safe_to_repeat(&[]));
     }
 }

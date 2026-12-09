@@ -201,9 +201,12 @@ pub enum InvocationError {
 
     /// Standard I/O error when reading the response.
     ///
-    /// Telegram may kill the connection at any moment, but it is generally valid to retry
-    /// the request at least once immediately, which will be done through a new connection.
+    /// The connection may be reopened for a subsequent request.
     Io(io::Error),
+
+    /// The connection failed after bytes of this request may have reached Telegram.
+    /// Repeating a mutation without a stable deduplication key can apply it twice.
+    DeliveryUnknown(io::Error),
 
     /// Error propagated from attempting to deserialize an invalid [`tl::Deserializable`].
     ///
@@ -239,6 +242,7 @@ impl fmt::Display for InvocationError {
         match self {
             Self::Rpc(err) => write!(f, "request error: {err}"),
             Self::Io(err) => write!(f, "request error: {err}"),
+            Self::DeliveryUnknown(err) => write!(f, "request delivery unknown: {err}"),
             Self::Deserialize(err) => write!(f, "request error: {err}"),
             Self::Transport(err) => write!(f, "request error: {err}"),
             Self::Dropped => write!(f, "request error: dropped (cancelled)"),

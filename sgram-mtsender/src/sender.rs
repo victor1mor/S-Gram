@@ -187,10 +187,12 @@ impl<T: Transport, M: Mtp> Sender<T, M> {
         mut rx: oneshot::Receiver<Result<Vec<u8>, InvocationError>>,
     ) -> Result<Vec<u8>, InvocationError> {
         loop {
-            self.step().await?;
+            let step = self.step().await;
             match rx.try_recv() {
                 Ok(x) => break x,
-                Err(TryRecvError::Empty) => continue,
+                Err(TryRecvError::Empty) => {
+                    step?;
+                }
                 Err(TryRecvError::Closed) => {
                     panic!("request channel dropped before receiving a result")
                 }
@@ -220,10 +222,14 @@ impl<T: Transport, M: Mtp> Sender<T, M> {
                 n.map_err(ReadError::Io).and_then(|n| self.on_net_read(n))
             }
             n = writer.write(&self.write_buffer[self.write_head..]), if !self.write_buffer.is_empty() => {
-                n.map_err(ReadError::Io).map(|n| {
-                    self.on_net_write(n);
-                    Vec::new()
-                })
+                match n {
+                    Ok(0) => Err(io::Error::new(io::ErrorKind::WriteZero, "socket closed while writing").into()),
+                    Ok(n) => {
+                        self.on_net_write(n);
+                        Ok(Vec::new())
+                    }
+                    Err(error) => Err(error.into()),
+                }
             }
             _ = sleep => {
                 self.on_ping_timeout();
@@ -394,9 +400,18 @@ impl<T: Transport, M: Mtp> Sender<T, M> {
             &error
         );
 
-        self.requests
-            .drain(..)
-            .for_each(|r| drop(r.result.send(Err(InvocationError::from(error.clone())))));
+        for request in self.requests.drain(..) {
+            let may_have_written = match request.state {
+                RequestState::NotSerialized => false,
+                RequestState::Serialized(_) => self.write_head != 0,
+                RequestState::Sent(_) => true,
+            };
+            let error = match error.clone() {
+                ReadError::Io(error) if may_have_written => InvocationError::DeliveryUnknown(error),
+                error => error.into(),
+            };
+            let _ = request.result.send(Err(error));
+        }
     }
 
     /// Process the result of deserializing an MTP buffer.
@@ -655,4 +670,40 @@ pub async fn connect_with_auth<T: Transport>(
     auth_key: [u8; 256],
 ) -> Result<Sender<T, mtp::Encrypted>, io::Error> {
     Sender::connect(transport, mtp::Encrypted::build().finish(auth_key), addr).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn disconnect_after_a_real_socket_read_reports_unknown_delivery() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let peer = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let len = stream.read_u32_le().await.unwrap() as usize;
+            let mut body = vec![0; len - 4];
+            stream.read_exact(&mut body).await.unwrap();
+            assert!(
+                body[..body.len() - 4].ends_with(&tl::functions::Ping { ping_id: 123 }.to_bytes())
+            );
+        });
+        let mut sender = Sender::connect(
+            transport::Full::new(),
+            mtp::Plain::new(),
+            ServerAddr::Tcp { address },
+        )
+        .await
+        .unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            sender.invoke(&tl::functions::Ping { ping_id: 123 }),
+        )
+        .await
+        .unwrap();
+        peer.await.unwrap();
+        assert!(matches!(result, Err(InvocationError::DeliveryUnknown(_))));
+    }
 }

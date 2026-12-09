@@ -54,8 +54,8 @@ pub struct AutoSleep {
     /// The (inclusive) threshold below which the library should automatically sleep.
     pub threshold: Duration,
 
-    /// `Some` if I/O errors should be treated as a flood error that would last the specified duration.
-    /// This duration will ignore the `threshold` and always be slept on on the first I/O error.
+    /// `Some` if transient I/O errors should be treated as a flood error that would last the specified duration.
+    /// This duration ignores the `threshold` and applies only to the first transient error.
     pub io_errors_as_flood_of: Option<Duration>,
 }
 
@@ -72,7 +72,19 @@ impl RetryPolicy for AutoSleep {
             }) if ctx.fail_count.get() == 1 && seconds as u64 <= self.threshold.as_secs() => {
                 ControlFlow::Continue(Duration::from_secs(seconds as _))
             }
-            InvocationError::Io(_) if ctx.fail_count.get() == 1 => {
+            InvocationError::Io(ref error) | InvocationError::DeliveryUnknown(ref error)
+                if ctx.fail_count.get() == 1
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::ConnectionRefused
+                            | std::io::ErrorKind::ConnectionReset
+                            | std::io::ErrorKind::NotConnected
+                            | std::io::ErrorKind::BrokenPipe
+                            | std::io::ErrorKind::UnexpectedEof
+                            | std::io::ErrorKind::WriteZero
+                    ) =>
+            {
                 if let Some(duration) = self.io_errors_as_flood_of {
                     ControlFlow::Continue(duration)
                 } else {

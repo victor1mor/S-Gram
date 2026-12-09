@@ -29,17 +29,20 @@ pub struct ConnectionParams {
     pub lang_code: String,
     /// URL of the proxy to use. Requires the `proxy` feature to be enabled.
     ///
-    /// The scheme must be `socks5`. Username and password are optional, e.g.:
-    /// - socks5://127.0.0.1:1234
-    /// - socks5://username:password@example.com:5678
-    ///
-    /// Both a host and port must be provided. If a domain is used for the host, its address will be looked up,
-    /// and the first IP address found will be used. If a different IP address should be used, consider resolving
-    /// the host manually and selecting an IP address of your choice.
+    /// SOCKS5, SOCKS4 and HTTP CONNECT accept optional credentials, for example
+    /// socks5://username:password@example.com:1080.
+    /// MTProxy accepts mtproto://example.com:443?secret=... with a 16-byte hexadecimal
+    /// secret, optionally prefixed with dd for padded framing.
+    /// HTTP defaults to port 80. The other schemes require an explicit port.
+    /// The system resolver provides the first address for a proxy hostname.
     #[cfg(feature = "proxy")]
     pub proxy_url: Option<String>,
     /// Whether to connect via IPv6 instead of defaulting to IPv4.
     pub use_ipv6: bool,
+    /// Time allowed to open a connection, establish authorization and initialize the layer.
+    pub connect_timeout: std::time::Duration,
+    /// Time allowed for a single RPC attempt, including connection initialization when needed.
+    pub request_timeout: std::time::Duration,
     #[doc(hidden)]
     pub __non_exhaustive: (),
 }
@@ -70,6 +73,8 @@ impl Default for ConnectionParams {
             system_lang_code,
             lang_code,
             use_ipv6: false,
+            connect_timeout: std::time::Duration::from_secs(30),
+            request_timeout: std::time::Duration::from_secs(60),
             #[cfg(feature = "proxy")]
             proxy_url: None,
             __non_exhaustive: (),

@@ -35,6 +35,7 @@ pub const MAX_FILE_SIZE: u64 = 4 * 1024 * 1024 * 1024;
 pub struct DownloadIter {
     client: Client,
     done: bool,
+    dc_id: Option<i32>,
     variant: DownloadIterVariant,
 }
 
@@ -94,10 +95,13 @@ impl DownloadIter {
         use tl::enums::upload::File;
 
         // TODO handle maybe FILEREF_UPGRADE_NEEDED
-        let mut dc = self.client.0.session.home_dc_id();
+        let mut dc = self
+            .dc_id
+            .unwrap_or_else(|| self.client.0.session.home_dc_id());
         for _ in 0..5 {
             return match self.client.invoke_in_dc(dc, &request).await {
                 Ok(File::File(f)) => {
+                    self.dc_id = Some(dc);
                     if f.bytes.len() < request.limit as usize {
                         self.done = true;
                         if f.bytes.is_empty() {
@@ -120,17 +124,10 @@ impl DownloadIter {
                         Err(e) => Err(e),
                     }
                 }
-                Err(InvocationError::Rpc(err)) if err.code == FILE_MIGRATE_ERROR => {
-                    dc = err
-                        .value
-                        .and_then(|value| i32::try_from(value).ok())
-                        .filter(|id| *id > 0)
-                        .ok_or_else(|| {
-                            InvocationError::Io(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "invalid migration DC",
-                            ))
-                        })?;
+                Err(InvocationError::Rpc(err))
+                    if err.code == FILE_MIGRATE_ERROR && err.is("FILE_MIGRATE") =>
+                {
+                    dc = self.client.migration_target(dc, err.value)?;
                     continue;
                 }
                 Err(e) => Err(e),
@@ -166,12 +163,14 @@ impl Client {
             DownloadIter {
                 client: self.clone(),
                 done: false,
+                dc_id: None,
                 variant: DownloadIterVariant::PreDownloaded(data),
             }
         } else if let Some(location) = downloadable.to_raw_input_location() {
             DownloadIter {
                 client: self.clone(),
                 done: false,
+                dc_id: None,
                 variant: DownloadIterVariant::Request(tl::functions::upload::GetFile {
                     precise: false,
                     cdn_supported: false,
@@ -184,6 +183,7 @@ impl Client {
             DownloadIter {
                 client: self.clone(),
                 done: false,
+                dc_id: None,
                 variant: DownloadIterVariant::PreFailed(io::Error::other("media not downloadable")),
             }
         }

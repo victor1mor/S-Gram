@@ -26,7 +26,64 @@ use crate::configuration::ConnectionParams;
 use crate::errors::ReadError;
 use crate::{InvocationError, Sender, ServerAddr, connect, connect_with_auth};
 
-pub(crate) type Transport = transport::Full;
+type PoolSender = Sender<PoolTransport, mtp::Encrypted>;
+
+enum PoolTransport {
+    Full(transport::Full),
+    #[cfg(feature = "proxy")]
+    Mtproxy(Box<transport::Obfuscated<transport::Abridged>>),
+    #[cfg(feature = "proxy")]
+    MtproxyPadded(Box<transport::Obfuscated<transport::Intermediate>>),
+}
+
+impl transport::Transport for PoolTransport {
+    fn pack(&mut self, buffer: &mut sgram_crypto::DequeBuffer<u8>) {
+        match self {
+            Self::Full(transport) => transport.pack(buffer),
+            #[cfg(feature = "proxy")]
+            Self::Mtproxy(transport) => transport.pack(buffer),
+            #[cfg(feature = "proxy")]
+            Self::MtproxyPadded(transport) => transport.pack(buffer),
+        }
+    }
+
+    fn unpack(&mut self, buffer: &mut [u8]) -> Result<transport::UnpackedOffset, transport::Error> {
+        match self {
+            Self::Full(transport) => transport.unpack(buffer),
+            #[cfg(feature = "proxy")]
+            Self::Mtproxy(transport) => transport.unpack(buffer),
+            #[cfg(feature = "proxy")]
+            Self::MtproxyPadded(transport) => transport.unpack(buffer),
+        }
+    }
+}
+
+#[cfg(feature = "proxy")]
+fn mtproxy_secret(url: &url::Url) -> std::io::Result<([u8; 16], bool)> {
+    use std::io::{self, ErrorKind};
+
+    let mut secrets = url.query_pairs().filter(|(key, _)| key == "secret");
+    let invalid = || io::Error::new(ErrorKind::InvalidInput, "invalid MTProxy secret");
+    let (_, secret) = secrets.next().ok_or_else(invalid)?;
+    if secrets.next().is_some() || !secret.is_ascii() {
+        return Err(invalid());
+    }
+    let (hex, padded) = match secret.len() {
+        32 => (secret.as_ref(), false),
+        34 if secret[..2].eq_ignore_ascii_case("dd") => (&secret[2..], true),
+        n if n >= 42 && secret[..2].eq_ignore_ascii_case("ee") => {
+            return Err(io::Error::new(
+                ErrorKind::Unsupported,
+                "MTProxy fake TLS is unsupported",
+            ));
+        }
+        _ => return Err(invalid()),
+    };
+    let key = sgram_crypto::hex::opt_from_hex(hex)
+        .and_then(|key| key.try_into().ok())
+        .ok_or_else(invalid)?;
+    Ok((key, padded))
+}
 
 type InvokeResponse = Vec<u8>;
 
@@ -73,7 +130,7 @@ pub struct SenderPoolFatHandle {
 
 /// Cheaply cloneable handle to interact with its [`SenderPoolRunner`].
 #[derive(Clone)]
-pub struct SenderPoolHandle(mpsc::UnboundedSender<Request>);
+pub struct SenderPoolHandle(mpsc::UnboundedSender<Request>, std::time::Duration);
 
 /// Builder to configure the runner to drive I/O and linked handles.
 pub struct SenderPool {
@@ -127,7 +184,7 @@ impl SenderPoolHandle {
         self.0
             .send(Request::Invoke { dc_id, body, tx })
             .map_err(|_| InvocationError::Dropped)?;
-        tokio::time::timeout(std::time::Duration::from_secs(60), rx)
+        tokio::time::timeout(self.1, rx)
             .await
             .map_err(|_| {
                 InvocationError::Io(std::io::Error::new(
@@ -178,6 +235,7 @@ impl SenderPool {
         let (request_tx, request_rx) = mpsc::unbounded_channel();
         let (updates_tx, updates_rx) = mpsc::unbounded_channel();
         let session = session as Arc<dyn Session>;
+        let thin = SenderPoolHandle(request_tx, connection_params.request_timeout);
 
         Self {
             runner: SenderPoolRunner {
@@ -190,7 +248,7 @@ impl SenderPool {
                 connection_pool: JoinSet::new(),
             },
             handle: SenderPoolFatHandle {
-                thin: SenderPoolHandle(request_tx),
+                thin,
                 session,
                 api_id,
             },
@@ -245,15 +303,15 @@ impl SenderPoolRunner {
                     return ControlFlow::Continue(());
                 };
 
-                let connection = match self
+                let existing = self
                     .connections
                     .iter()
-                    .find(|connection| connection.dc_id == dc_id)
-                {
+                    .find(|connection| connection.dc_id == dc_id && !connection.rpc_tx.is_closed());
+                let connection = match existing {
                     Some(connection) => connection,
                     None => {
                         let sender = match tokio::time::timeout(
-                            std::time::Duration::from_secs(30),
+                            self.connection_params.connect_timeout,
                             self.connect_sender(&dc_option),
                         )
                         .await
@@ -266,11 +324,16 @@ impl SenderPoolRunner {
                         }) {
                             Ok(t) => t,
                             Err(e) => {
-                                let _ = tx.send(Err(e));
+                                let error = match e {
+                                    InvocationError::DeliveryUnknown(error) => error.into(),
+                                    error => error,
+                                };
+                                let _ = tx.send(Err(error));
                                 return ControlFlow::Continue(());
                             }
                         };
 
+                        dc_option = self.session.dc_option(dc_id).unwrap_or(dc_option);
                         dc_option.auth_key = Some(sender.auth_key());
                         if let Err(error) = self.session.set_dc_option(&dc_option).await {
                             let _ = tx.send(Err(InvocationError::Io(error)));
@@ -282,7 +345,8 @@ impl SenderPoolRunner {
                             sender,
                             rpc_rx,
                             self.updates_tx.clone(),
-                            dc_option.id == self.session.home_dc_id(),
+                            Arc::clone(&self.session),
+                            dc_id,
                         ));
                         self.connections.push(ConnectionInfo {
                             dc_id,
@@ -292,8 +356,14 @@ impl SenderPoolRunner {
                         self.connections.last().unwrap()
                     }
                 };
-                if !tx.is_closed() {
-                    let _ = connection.rpc_tx.send(Rpc { body, tx });
+                if !tx.is_closed()
+                    && let Err(error) = connection.rpc_tx.send(Rpc { body, tx })
+                {
+                    let _ = error.0.tx.send(Err(std::io::Error::new(
+                        std::io::ErrorKind::NotConnected,
+                        "connection closed before queuing request",
+                    )
+                    .into()));
                 }
                 ControlFlow::Continue(())
             }
@@ -315,25 +385,65 @@ impl SenderPoolRunner {
     async fn connect_sender(
         &mut self,
         dc_option: &DcOption,
-    ) -> Result<Sender<transport::Full, mtp::Encrypted>, InvocationError> {
-        let transport = transport::Full::new;
-
+    ) -> Result<PoolSender, InvocationError> {
         let address = if self.connection_params.use_ipv6 {
             dc_option.ipv6.into()
         } else {
             dc_option.ipv4.into()
         };
 
+        let direct = ServerAddr::Tcp { address };
         #[cfg(feature = "proxy")]
-        let addr = || {
-            if let Some(proxy) = self.connection_params.proxy_url.clone() {
-                ServerAddr::Proxied { address, proxy }
+        let (addr, mtproxy, client_proxy) = if let Some(proxy) = &self.connection_params.proxy_url {
+            let url = crate::net::parse_proxy(proxy)?;
+            if url.scheme() == "mtproto" {
+                let (secret, padded) = mtproxy_secret(&url)?;
+                let dc_id = i16::try_from(dc_option.id).map_err(|_| InvocationError::InvalidDc)?;
+                let address = crate::net::proxy_address(&url).await?;
+                let proxy = tl::types::InputClientProxy {
+                    address: url.host_str().unwrap_or_default().into(),
+                    port: i32::from(address.port()),
+                };
+                (
+                    ServerAddr::Tcp { address },
+                    Some((secret, padded, dc_id)),
+                    Some(proxy.into()),
+                )
             } else {
-                ServerAddr::Tcp { address }
+                (
+                    ServerAddr::Proxied {
+                        address,
+                        proxy: proxy.clone(),
+                    },
+                    None,
+                    None,
+                )
             }
+        } else {
+            (direct, None, None)
         };
         #[cfg(not(feature = "proxy"))]
-        let addr = || ServerAddr::Tcp { address };
+        let (addr, client_proxy) = (direct, None);
+
+        let transport = || {
+            #[cfg(feature = "proxy")]
+            if let Some((secret, padded, dc_id)) = mtproxy {
+                return if padded {
+                    PoolTransport::MtproxyPadded(Box::new(transport::Obfuscated::for_proxy(
+                        transport::Intermediate::padded(),
+                        &secret,
+                        dc_id,
+                    )))
+                } else {
+                    PoolTransport::Mtproxy(Box::new(transport::Obfuscated::for_proxy(
+                        transport::Abridged::new(),
+                        &secret,
+                        dc_id,
+                    )))
+                };
+            }
+            PoolTransport::Full(transport::Full::new())
+        };
 
         let init_connection = tl::functions::InvokeWithLayer {
             layer: tl::LAYER,
@@ -345,22 +455,22 @@ impl SenderPoolRunner {
                 system_lang_code: self.connection_params.system_lang_code.clone(),
                 lang_pack: "".into(),
                 lang_code: self.connection_params.lang_code.clone(),
-                proxy: None,
+                proxy: client_proxy,
                 params: None,
                 query: tl::functions::help::GetConfig {},
             },
         };
 
         let mut sender = if let Some(auth_key) = dc_option.auth_key {
-            connect_with_auth(transport(), addr(), auth_key).await?
+            connect_with_auth(transport(), addr.clone(), auth_key).await?
         } else {
-            connect(transport(), addr()).await?
+            connect(transport(), addr.clone()).await?
         };
 
         let enums::Config::Config(remote_config) = match sender.invoke(&init_connection).await {
             Ok(config) => config,
             Err(InvocationError::Transport(transport::Error::BadStatus { status: 404 })) => {
-                sender = connect(transport(), addr()).await?;
+                sender = connect(transport(), addr).await?;
                 sender.invoke(&init_connection).await?
             }
             Err(e) => return Err(e),
@@ -409,7 +519,9 @@ impl SenderPoolRunner {
                     })?,
                     port,
                 );
-                if dc_option.ipv6.ip().to_bits() == 0 {
+                if dc_option.ipv6.ip().is_unspecified()
+                    || dc_option.ipv6.ip().to_ipv4_mapped().is_some()
+                {
                     dc_option.ipv6 = SocketAddrV6::new(
                         dc_option.ipv4.ip().to_ipv6_mapped(),
                         dc_option.ipv4.port(),
@@ -425,10 +537,11 @@ impl SenderPoolRunner {
 }
 
 async fn run_sender(
-    mut sender: Sender<Transport, sgram_mtproto::mtp::Encrypted>,
+    mut sender: PoolSender,
     mut rpc_rx: mpsc::UnboundedReceiver<Rpc>,
     updates: mpsc::UnboundedSender<UpdatesLike>,
-    home_sender: bool,
+    session: Arc<dyn Session>,
+    dc_id: i32,
 ) -> Result<(), ReadError> {
     loop {
         tokio::select! {
@@ -437,7 +550,15 @@ async fn run_sender(
                     let _ = updates.send(new_updates);
                 }),
                 Err(err) => {
-                    if home_sender {
+                    rpc_rx.close();
+                    while let Ok(rpc) = rpc_rx.try_recv() {
+                        let _ = rpc.tx.send(Err(std::io::Error::new(
+                            std::io::ErrorKind::NotConnected,
+                            "connection closed before sending request",
+                        )
+                        .into()));
+                    }
+                    if dc_id == session.home_dc_id() {
                         let _ = updates.send(UpdatesLike::ConnectionClosed);
                     }
                     break Err(err)
@@ -472,5 +593,80 @@ impl fmt::Debug for Request {
             }
             Self::Quit => write!(f, "Quit"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sgram_session::storages::MemorySession;
+    use std::time::Duration;
+    use tl::Serializable;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn direct_ipv4_and_ipv6_report_the_configured_deadlines() {
+        for use_ipv6 in [false, true] {
+            let listener = TcpListener::bind(if use_ipv6 { "[::1]:0" } else { "127.0.0.1:0" })
+                .await
+                .unwrap();
+            let addr = listener.local_addr().unwrap();
+            let session = Arc::new(MemorySession::default());
+            let dc = session.home_dc_id();
+            let mut option = session.dc_option(dc).unwrap();
+            match addr {
+                std::net::SocketAddr::V4(addr) => option.ipv4 = addr,
+                std::net::SocketAddr::V6(addr) => option.ipv6 = addr,
+            }
+            session.set_dc_option(&option).await.unwrap();
+            let short = Duration::from_millis(100);
+            let long = Duration::from_secs(2);
+            let expected = if use_ipv6 {
+                "RPC timed out; delivery may be unknown"
+            } else {
+                "connection initialization timed out"
+            };
+            let pool = SenderPool::with_configuration(
+                session,
+                1,
+                ConnectionParams {
+                    use_ipv6,
+                    connect_timeout: if use_ipv6 { long } else { short },
+                    request_timeout: if use_ipv6 { short } else { long },
+                    ..Default::default()
+                },
+            );
+            let runner = tokio::spawn(pool.runner.run());
+            let request = pool
+                .handle
+                .invoke_in_dc(dc, tl::functions::Ping { ping_id: 1 }.to_bytes());
+            let accepted = tokio::time::timeout(Duration::from_secs(2), listener.accept());
+            let (result, peer) = tokio::join!(request, accepted);
+            drop(peer.unwrap().unwrap());
+            assert!(matches!(result, Err(InvocationError::Io(error))
+                if error.kind() == std::io::ErrorKind::TimedOut
+                    && error.to_string() == expected));
+            assert!(pool.handle.quit());
+            runner.await.unwrap();
+        }
+    }
+
+    #[cfg(feature = "proxy")]
+    #[test]
+    fn parses_regular_and_padded_mtproxy_secrets_without_exposing_them() {
+        let hex = "000102030405060708090a0b0c0d0e0f";
+        let parse = |secret: &str| {
+            let url = url::Url::parse(&format!("mtproto://127.0.0.1:443?secret={secret}")).unwrap();
+            mtproxy_secret(&url)
+        };
+        let key = std::array::from_fn(|i| i as u8);
+        assert_eq!(parse(hex).unwrap(), (key, false));
+        assert_eq!(parse(&format!("dd{hex}")).unwrap(), (key, true));
+        assert!(
+            !parse("private-fixture")
+                .unwrap_err()
+                .to_string()
+                .contains("fixture")
+        );
     }
 }

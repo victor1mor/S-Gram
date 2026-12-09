@@ -45,24 +45,11 @@ impl NetStream {
     ) -> Result<NetStream, std::io::Error> {
         use std::io::{self, ErrorKind};
 
-        let proxy = url::Url::parse(proxy_url)
-            .map_err(|err| io::Error::new(ErrorKind::InvalidData, err))?;
+        let proxy = parse_proxy(proxy_url)?;
         let scheme = proxy.scheme();
-        let host = proxy.host().ok_or_else(|| {
-            io::Error::new(
-                ErrorKind::NotFound,
-                format!("proxy host is missing from url: {}", proxy_url),
-            )
-        })?;
-        let port = proxy.port().ok_or_else(|| {
-            io::Error::new(
-                ErrorKind::NotFound,
-                format!("proxy port is missing from url: {}", proxy_url),
-            )
-        })?;
         let username = proxy.username();
         let password = proxy.password().unwrap_or("");
-        let proxy_addr = resolver_proxy(host, port).await?;
+        let proxy_addr = proxy_address(&proxy).await?;
 
         match scheme {
             "socks5" => {
@@ -103,7 +90,10 @@ impl NetStream {
             }
             "http" => {
                 let mut stream = TcpStream::connect(proxy_addr).await?;
-                let target_host = addr.ip().to_string();
+                let target_host = match addr.ip() {
+                    std::net::IpAddr::V4(ip) => ip.to_string(),
+                    std::net::IpAddr::V6(ip) => format!("[{ip}]"),
+                };
                 let target_port = addr.port();
 
                 if username.is_empty() {
@@ -130,6 +120,28 @@ impl NetStream {
             )),
         }
     }
+}
+
+#[cfg(feature = "proxy")]
+pub(crate) fn parse_proxy(value: &str) -> Result<url::Url, std::io::Error> {
+    url::Url::parse(value)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid proxy URL"))
+}
+
+#[cfg(feature = "proxy")]
+pub(crate) async fn proxy_address(
+    proxy: &url::Url,
+) -> Result<std::net::SocketAddr, std::io::Error> {
+    use std::io::{self, ErrorKind};
+
+    let host = proxy
+        .host()
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "proxy URL has no host"))?;
+    let port = proxy
+        .port_or_known_default()
+        .filter(|port| *port != 0)
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "proxy URL has no valid port"))?;
+    resolver_proxy(host, port).await
 }
 
 #[cfg(feature = "proxy")]
@@ -177,5 +189,74 @@ mod tests {
             addr.ip()
         );
         assert_eq!(addr.port(), 1080);
+    }
+    #[tokio::test]
+    async fn http_connect_uses_an_ipv6_authority_and_authenticates() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("http://example:fixture@{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.unwrap());
+                assert!(request.len() < 512);
+            }
+            let request = String::from_utf8(request).unwrap();
+            assert!(request.starts_with("CONNECT [::1]:443 HTTP/1.1\r\n"));
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("proxy-authorization: basic ")
+            );
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        });
+        let addr = ServerAddr::Proxied {
+            address: "[::1]:443".parse().unwrap(),
+            proxy,
+        };
+        assert!(!format!("{addr:?}").contains("fixture"));
+        tokio::time::timeout(std::time::Duration::from_secs(2), NetStream::connect(&addr))
+            .await
+            .unwrap()
+            .unwrap();
+        server.await.unwrap();
+    }
+    #[tokio::test]
+    async fn socks5_negotiates_a_real_ipv4_tunnel() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("socks5://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut handshake = [0; 3];
+            stream.read_exact(&mut handshake).await.unwrap();
+            assert_eq!(handshake, [5, 1, 0]);
+            stream.write_all(&[5, 0]).await.unwrap();
+            let mut request = [0; 10];
+            stream.read_exact(&mut request).await.unwrap();
+            assert_eq!(request, [5, 1, 0, 1, 127, 0, 0, 1, 1, 187]);
+            stream
+                .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0])
+                .await
+                .unwrap();
+            stream.read_u8().await.unwrap()
+        });
+        let mut stream = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            NetStream::connect(&ServerAddr::Proxied {
+                address: "127.0.0.1:443".parse().unwrap(),
+                proxy,
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        stream.split().1.write_u8(237).await.unwrap();
+        assert_eq!(server.await.unwrap(), 237);
     }
 }
