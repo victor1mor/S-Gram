@@ -3,3 +3,8 @@
 # do not distribute those test executables under the project dual license.
 [licenses]
 allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0"]
+
+[advisories]
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono marcado como abandonado em 17/12/2026; sem versao corrigida. Liberado ate a troca por jiff ou time (pedido do Victor)." },
+]
