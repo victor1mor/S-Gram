@@ -391,7 +391,7 @@ impl<T: Transport, M: Mtp> Sender<T, M> {
         log::warn!(
             "marking all {} request(s) as failed: {}",
             self.requests.len(),
-            &error
+            error
         );
 
         self.requests
