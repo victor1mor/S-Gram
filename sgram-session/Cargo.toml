@@ -27,7 +27,7 @@ serde_with = { version = "3", features = ["hex"], optional = true }
 [dev-dependencies]
 serde_json = "1.0.150"
 tokio = { version = "1.47.1", default-features = false, features = ["rt", "time"] }
-toml = "0.9.8"
+toml = "1.2.3"
 
 [features]
 default = ["sqlite-storage"]
