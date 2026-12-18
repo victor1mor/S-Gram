@@ -43,6 +43,9 @@ impl Permissions {
                 edit_stories: true,
                 delete_stories: true,
                 manage_direct_messages: true,
+                manage_ranks: true,
+                manage_linked_peers: true,
+                manage_welcome_messages: true,
             },
         }
     }

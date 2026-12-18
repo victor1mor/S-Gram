@@ -343,6 +343,11 @@ pub fn generate_html_message(message: &str, entities: &[tl::enums::MessageEntity
                 ));
             }
             ME::CustomEmoji(_) => {}
+            ME::DiffDelete(_)
+            | ME::DiffInsert(_)
+            | ME::DiffReplace(_)
+            | ME::FormattedDate(_)
+            | ME::TonAddress(_) => {}
         });
 
     inject_into_message(message, insertions)

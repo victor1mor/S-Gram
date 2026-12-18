@@ -97,6 +97,9 @@ impl Message {
                         quote_entities: None,
                         quote_offset: None,
                         todo_item_id: None,
+                        reply_to_ephemeral: false,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -125,6 +128,9 @@ impl Message {
                 suggested_post: None,
                 schedule_repeat_period: None,
                 summary_from_language: None,
+                from_rank: None,
+                guestchat_via_from: None,
+                rich_message: None,
             }),
             fetched_in: Some(peer),
             client: client.clone(),
@@ -910,6 +916,9 @@ mod tests {
             suggested_post: None,
             schedule_repeat_period: None,
             summary_from_language: None,
+            from_rank: None,
+            guestchat_via_from: None,
+            rich_message: None,
         });
 
         let mut msg = Message::from_raw(&client, raw_msg, Some(peer_ref), client.empty_peer_map());

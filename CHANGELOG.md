@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Update the Telegram API schema to layer 237 from Telegram Desktop 7.5.2. The schema matches the
+  pinned upstream file declaration by declaration (1793 constructors, 913 methods).
+- Raw inline buttons now use `KeyboardInlineButton` and `InlineButtonType`. Raw join results
+  use `messages.ChatInviteJoinResult` with `Ok` and `WebView` variants. High-level button
+  builders and chat-join method signatures stay compatible.
+- Raw poll types use boxing for recursive fields. High-level media and poll accessors
+  retain their existing signatures. Communities are mapped to channel peers.
 - Docs: new [Telegram parity matrix](docs/PARIDADE-TELEGRAM.md) (P00), in Portuguese, with pinned
   references for each official client and the target schema, Telegram Desktop 7.5.2 (layer 237).
 - `sgram-client`: new `Client::get_self_peer_ref`, which returns the logged-in user's reference

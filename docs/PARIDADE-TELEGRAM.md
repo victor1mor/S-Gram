@@ -164,6 +164,53 @@ as extensões de relógio divulgadas para iOS e Android quando a versão de refe
 | P23 | Mini Apps e web | Aplicação de laboratório abre por chat e link, pede permissão, conclui e retorna ao Telegram |
 | P24 | Aceitação | Reexecutar os casos aplicáveis, revisar a referência e discriminar qualquer bloqueio externo na decisão |
 
+### P01 — Contrato da camada 237
+
+O esquema preserva os nomes, identificadores, parâmetros e tipos de retorno do [TL fixado
+do Telegram Desktop 7.5.2](https://raw.githubusercontent.com/telegramdesktop/tdesktop/1044202c31df95c49a2773fddca6ddb8797b0048/Telegram/SourceFiles/mtproto/scheme/api.tl).
+O gerador usa o namespace do tipo retornado para emitir o enum. Há construtores na raiz
+para tipos com namespace, como `wallet.StakingPrepared`.
+
+- Os builders `Button`, `Key` e `ReplyMarkup` mantêm suas assinaturas. Consumidores do
+  campo `Button::raw` devem usar `KeyboardInlineButton`, com o comportamento em
+  `InlineButtonType`. As linhas de markup inline passaram a `KeyboardInlineButtonRow`.
+- Os métodos de alto nível `join_chat` e `accept_invite_link` continuam retornando
+  `Result<Option<Peer>, InvocationError>`. Consumidores de TL bruto recebem
+  `messages.ChatInviteJoinResult` e devem tratar `Ok` e `WebView`. O alto nível
+  sinaliza que a verificação WebView é necessária.
+- Os consumidores de enums TL brutos devem considerar os novos construtores e o
+  `Box` dos tipos de enquete recursivos. `Media` e `Poll` preservam as assinaturas
+  dos acessores existentes. Comunidades mantêm o objeto bruto no wrapper `Group`.
+  Os fluxos específicos de comunidades pertencem à P07.
+
+- As datas públicas seguem como na v2.0.0 (`jiff::Timestamp`). A P01 original trocava
+  `chrono` por `time`; na reaplicação essa parte ficou de fora, porque a v2.0.0 já tinha
+  retirado o `chrono`. Os snapshots de sessão também seguem com `serde_with`, como na v2.0.0.
+
+Para o handshake ao vivo, use sessões de laboratório já autorizadas e a identidade própria
+do S-Gram. Configure as variáveis no mesmo terminal. Use o API ID numérico do aplicativo
+com que as sessões foram criadas.
+
+```powershell
+& {
+    $env:SGRAM_LIVE = 'yes'
+    $env:TG_ID = Read-Host 'API ID numérico do aplicativo S-Gram'
+    $env:SGRAM_CONTA_A = '<caminho da sessão A>'
+    $env:SGRAM_CONTA_B = '<caminho da sessão B>'
+    if ($env:TG_ID -notmatch '^[1-9][0-9]*$') { throw 'Informe o API ID numérico do aplicativo.' }
+    if (-not (Test-Path -LiteralPath $env:SGRAM_CONTA_A -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $env:SGRAM_CONTA_B -PathType Leaf)) {
+        throw 'As sessões de laboratório não estão nesses caminhos.'
+    }
+    cargo test -p sgram --test vivo_conta --locked p01_camada_237 -- --ignored --exact --nocapture
+}
+```
+
+A prova valida a constante de camada, uma resposta do Telegram a `help.getConfig` e o
+usuário autenticado via `get_me`. A linha esperada é `P01: camada 237, help.getConfig e get_me OK`,
+com um teste aprovado. O teste só abre a sessão A.
+
+
 O fechamento de cada fatia tem evidência sanitizada, gates aplicáveis, registro no
 [CHANGELOG](../CHANGELOG.md) e commit, na ordem do protocolo. A declaração integral depende
 de todos os requisitos aplicáveis da referência, inclusive os que ainda estão bloqueados

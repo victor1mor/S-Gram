@@ -28,6 +28,7 @@ const EMPTY_KEYBOARD_MARKUP: tl::types::ReplyKeyboardMarkup = tl::types::ReplyKe
     single_use: false,
     selective: false,
     persistent: false,
+    force_reply: false,
     rows: Vec::new(),
     placeholder: None,
 };
@@ -66,10 +67,11 @@ impl ReplyMarkup {
     pub fn from_buttons(buttons: &[Vec<Button>]) -> Self {
         Self {
             raw: tl::enums::ReplyMarkup::ReplyInlineMarkup(tl::types::ReplyInlineMarkup {
+                force_reply: false,
                 rows: buttons
                     .iter()
                     .map(|row| {
-                        tl::types::KeyboardButtonRow {
+                        tl::types::KeyboardInlineButtonRow {
                             buttons: row.iter().map(|button| button.raw.clone()).collect(),
                         }
                         .into()
@@ -83,8 +85,9 @@ impl ReplyMarkup {
     pub fn from_buttons_row(buttons: &[Button]) -> Self {
         Self {
             raw: tl::enums::ReplyMarkup::ReplyInlineMarkup(tl::types::ReplyInlineMarkup {
-                rows: vec![tl::enums::KeyboardButtonRow::Row(
-                    tl::types::KeyboardButtonRow {
+                force_reply: false,
+                rows: vec![tl::enums::KeyboardInlineButtonRow::Row(
+                    tl::types::KeyboardInlineButtonRow {
                         buttons: buttons.iter().map(|button| button.raw.clone()).collect(),
                     },
                 )],
@@ -96,12 +99,15 @@ impl ReplyMarkup {
     pub fn from_buttons_col(buttons: &[Button]) -> Self {
         Self {
             raw: tl::enums::ReplyMarkup::ReplyInlineMarkup(tl::types::ReplyInlineMarkup {
+                force_reply: false,
                 rows: buttons
                     .iter()
                     .map(|button| {
-                        tl::enums::KeyboardButtonRow::Row(tl::types::KeyboardButtonRow {
-                            buttons: vec![button.raw.clone()],
-                        })
+                        tl::enums::KeyboardInlineButtonRow::Row(
+                            tl::types::KeyboardInlineButtonRow {
+                                buttons: vec![button.raw.clone()],
+                            },
+                        )
                     })
                     .collect(),
             }),

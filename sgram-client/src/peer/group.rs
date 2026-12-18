@@ -40,7 +40,12 @@ impl Group {
         use tl::enums::Chat as C;
 
         match chat {
-            C::Empty(_) | C::Chat(_) | C::Forbidden(_) => Self {
+            // ponytail: keep the raw community in the existing group wrapper until P07.
+            C::Empty(_)
+            | C::Chat(_)
+            | C::Forbidden(_)
+            | C::Community(_)
+            | C::CommunityForbidden(_) => Self {
                 raw: chat,
                 client: client.clone(),
             },
@@ -80,6 +85,8 @@ impl Group {
             Chat::Forbidden(chat) => PeerId::chat(chat.id),
             Chat::Channel(channel) => PeerId::channel(channel.id),
             Chat::ChannelForbidden(channel) => PeerId::channel(channel.id),
+            Chat::Community(community) => PeerId::channel(community.id),
+            Chat::CommunityForbidden(community) => PeerId::channel(community.id),
         }
     }
 
@@ -98,6 +105,15 @@ impl Group {
                     .map(PeerAuth::from_hash);
             }
             Chat::ChannelForbidden(channel) => PeerAuth::from_hash(channel.access_hash),
+            Chat::Community(community) => {
+                return community
+                    .access_hash
+                    .filter(|_| !community.min)
+                    .map(PeerAuth::from_hash);
+            }
+            Chat::CommunityForbidden(community) => {
+                return community.access_hash.map(PeerAuth::from_hash);
+            }
         })
     }
 
@@ -125,6 +141,8 @@ impl Group {
             Chat::Forbidden(chat) => Some(chat.title.as_str()),
             Chat::Channel(channel) => Some(channel.title.as_str()),
             Chat::ChannelForbidden(channel) => Some(channel.title.as_str()),
+            Chat::Community(community) => Some(community.title.as_str()),
+            Chat::CommunityForbidden(community) => Some(community.title.as_str()),
         }
     }
 
@@ -138,7 +156,12 @@ impl Group {
         use tl::enums::Chat;
 
         match &self.raw {
-            Chat::Empty(_) | Chat::Chat(_) | Chat::Forbidden(_) | Chat::ChannelForbidden(_) => None,
+            Chat::Empty(_)
+            | Chat::Chat(_)
+            | Chat::Forbidden(_)
+            | Chat::ChannelForbidden(_)
+            | Chat::Community(_)
+            | Chat::CommunityForbidden(_) => None,
             Chat::Channel(channel) => channel.username.as_deref(),
         }
     }
@@ -153,9 +176,12 @@ impl Group {
         use tl::enums::Chat;
 
         match &self.raw {
-            Chat::Empty(_) | Chat::Chat(_) | Chat::Forbidden(_) | Chat::ChannelForbidden(_) => {
-                Vec::new()
-            }
+            Chat::Empty(_)
+            | Chat::Chat(_)
+            | Chat::Forbidden(_)
+            | Chat::ChannelForbidden(_)
+            | Chat::Community(_)
+            | Chat::CommunityForbidden(_) => Vec::new(),
             Chat::Channel(channel) => {
                 channel
                     .usernames
@@ -179,12 +205,17 @@ impl Group {
         match &self.raw {
             tl::enums::Chat::Empty(_)
             | tl::enums::Chat::Forbidden(_)
-            | tl::enums::Chat::ChannelForbidden(_) => None,
+            | tl::enums::Chat::ChannelForbidden(_)
+            | tl::enums::Chat::CommunityForbidden(_) => None,
             tl::enums::Chat::Chat(chat) => match &chat.photo {
                 tl::enums::ChatPhoto::Empty => None,
                 tl::enums::ChatPhoto::Photo(photo) => Some(photo),
             },
             tl::enums::Chat::Channel(channel) => match &channel.photo {
+                tl::enums::ChatPhoto::Empty => None,
+                tl::enums::ChatPhoto::Photo(photo) => Some(photo),
+            },
+            tl::enums::Chat::Community(community) => match &community.photo {
                 tl::enums::ChatPhoto::Empty => None,
                 tl::enums::ChatPhoto::Photo(photo) => Some(photo),
             },
@@ -198,7 +229,11 @@ impl Group {
         use tl::enums::Chat as C;
 
         match &self.raw {
-            C::Empty(_) | C::Chat(_) | C::Forbidden(_) => false,
+            C::Empty(_)
+            | C::Chat(_)
+            | C::Forbidden(_)
+            | C::Community(_)
+            | C::CommunityForbidden(_) => false,
             C::Channel(_) | C::ChannelForbidden(_) => true,
         }
     }
@@ -208,9 +243,12 @@ impl Group {
         use tl::enums::Chat;
 
         match &self.raw {
-            Chat::Empty(_) | Chat::Chat(_) | Chat::Forbidden(_) | Chat::ChannelForbidden(_) => {
-                false
-            }
+            Chat::Empty(_)
+            | Chat::Chat(_)
+            | Chat::Forbidden(_)
+            | Chat::ChannelForbidden(_)
+            | Chat::Community(_)
+            | Chat::CommunityForbidden(_) => false,
             Chat::Channel(channel) => channel.join_request,
         }
     }
