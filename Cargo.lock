@@ -1801,7 +1801,7 @@ dependencies = [
 
 [[package]]
 name = "sgram"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "rpassword",
  "sgram-client",
@@ -1813,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "sgram-client"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "futures-util",
  "getrandom",
@@ -1836,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "sgram-crypto"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "aes",
  "bencher",
@@ -1854,7 +1854,7 @@ dependencies = [
 
 [[package]]
 name = "sgram-mtproto"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "bytes",
  "crc32fast",
@@ -1870,7 +1870,7 @@ dependencies = [
 
 [[package]]
 name = "sgram-mtsender"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "async-http-proxy",
  "bytes",
@@ -1906,7 +1906,7 @@ dependencies = [
 
 [[package]]
 name = "sgram-tl-gen"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "sgram-tl-parser",
  "toml",

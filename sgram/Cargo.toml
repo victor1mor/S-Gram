@@ -3,7 +3,7 @@ repository = "https://github.com/victor1mor/S-Gram"
 rust-version = "1.95"
 publish = false
 name = "sgram"
-version = "1.2.0"
+version = "2.0.0"
 authors = ["S-Gram contributors"]
 license = "MIT OR Apache-2.0"
 description = "A minimal Telegram command-line engine."
@@ -12,7 +12,7 @@ categories = []
 edition = "2024"
 
 [dependencies]
-sgram-client = { path = "../sgram-client", version = "0.10.0" }
+sgram-client = { path = "../sgram-client", version = "0.11.0" }
 sgram-mtsender = { path = "../sgram-mtsender", version = "0.8.2" }
 sgram-session = { path = "../sgram-session", version = "0.8.1" }
 tempfile = "3.23"

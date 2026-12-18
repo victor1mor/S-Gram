@@ -9,13 +9,13 @@ message.
 The library is in development. Add it to your `Cargo.toml` as a dependency:
 
 ```toml
-sgram-client = { git = "https://github.com/victor1mor/S-Gram", tag = "v1.2.0" }
+sgram-client = { git = "https://github.com/victor1mor/S-Gram", tag = "v2.0.0" }
 ```
 
 Please note that traits across versions are not always compatible.
 If you depend on other `sgram-` crates, be sure all of them use
-the same Git tag. The example pins the release tag `v1.0.1`.
-The repository is private and requires authorized Git access.
+the same Git tag. The example pins the release tag `v2.0.0`.
+The repository is public.
 These crates are distributed through Git; the workspace does not publish to crates.io.
 
 Session persistence methods now return `std::io::Result`. Handle those errors, as well as the
