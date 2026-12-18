@@ -95,6 +95,9 @@ fn update_short_message(short: tl::types::UpdateShortMessage) -> tl::types::Upda
                 suggested_post: None,
                 schedule_repeat_period: None,
                 summary_from_language: None,
+                from_rank: None,
+                guestchat_via_from: None,
+                rich_message: None,
             }
             .into(),
             pts: short.pts,
@@ -165,6 +168,9 @@ fn update_short_chat_message(
                 suggested_post: None,
                 schedule_repeat_period: None,
                 summary_from_language: None,
+                from_rank: None,
+                guestchat_via_from: None,
+                rich_message: None,
             }
             .into(),
             pts: short.pts,
@@ -276,7 +282,8 @@ pub(super) fn adapt(updates: UpdatesLike) -> Result<tl::types::UpdatesCombined, 
                                     tl::types::MessageReplyHeader {
                                         reply_to_scheduled: false,
                                         forum_topic: false,
-                                        quote: i.quote_offset.is_some(),
+                                        quote: i.quote_offset.is_some() || i.quote_rich.is_some(),
+                                        reply_to_ephemeral: false,
                                         reply_to_msg_id: Some(i.reply_to_msg_id),
                                         reply_to_peer_id: i
                                             .reply_to_peer_id
@@ -288,7 +295,9 @@ pub(super) fn adapt(updates: UpdatesLike) -> Result<tl::types::UpdatesCombined, 
                                         quote_text: i.quote_text,
                                         quote_entities: i.quote_entities,
                                         quote_offset: i.quote_offset,
-                                        todo_item_id: None,
+                                        todo_item_id: i.todo_item_id,
+                                        poll_option: i.poll_option,
+                                        quote_rich: i.quote_rich,
                                     },
                                 ))
                             }
@@ -300,7 +309,8 @@ pub(super) fn adapt(updates: UpdatesLike) -> Result<tl::types::UpdatesCombined, 
                                     },
                                 ))
                             }
-                            tl::enums::InputReplyTo::MonoForum(_) => None,
+                            tl::enums::InputReplyTo::MonoForum(_)
+                            | tl::enums::InputReplyTo::EphemeralMessage(_) => None,
                         }),
                         date: update.date,
                         message: request.message,
@@ -329,6 +339,9 @@ pub(super) fn adapt(updates: UpdatesLike) -> Result<tl::types::UpdatesCombined, 
                         suggested_post: None,
                         schedule_repeat_period: None,
                         summary_from_language: None,
+                        from_rank: None,
+                        guestchat_via_from: None,
+                        rich_message: None,
                     }
                     .into(),
                     pts: update.pts,
@@ -355,10 +368,11 @@ pub(super) fn adapt(updates: UpdatesLike) -> Result<tl::types::UpdatesCombined, 
 
 pub(super) fn adapt_channel_difference(
     difference: tl::enums::updates::ChannelDifference,
-) -> tl::types::updates::ChannelDifference {
-    match difference {
+) -> Option<tl::types::updates::ChannelDifference> {
+    Some(match difference {
         tl::enums::updates::ChannelDifference::Empty(difference) => {
             tl::types::updates::ChannelDifference {
+                topics: None,
                 r#final: difference.r#final,
                 pts: difference.pts,
                 timeout: difference.timeout,
@@ -369,16 +383,13 @@ pub(super) fn adapt_channel_difference(
             }
         }
         tl::enums::updates::ChannelDifference::TooLong(difference) => {
+            let tl::enums::Dialog::Dialog(dialog) = difference.dialog else {
+                return None;
+            };
             tl::types::updates::ChannelDifference {
+                topics: difference.topics,
                 r#final: difference.r#final,
-                pts: match difference.dialog {
-                    tl::enums::Dialog::Dialog(d) => d
-                        .pts
-                        .expect("channelDifferenceTooLong dialog did not actually contain a pts"),
-                    tl::enums::Dialog::Folder(_) => {
-                        panic!("received a folder on channelDifferenceTooLong")
-                    }
-                },
+                pts: dialog.pts?,
                 timeout: difference.timeout,
                 new_messages: Vec::new(),
                 other_updates: Vec::new(),
@@ -387,7 +398,7 @@ pub(super) fn adapt_channel_difference(
             }
         }
         tl::enums::updates::ChannelDifference::Difference(difference) => difference,
-    }
+    })
 }
 
 fn peer_from_input_peer(input_peer: &tl::enums::InputPeer) -> tl::enums::Peer {

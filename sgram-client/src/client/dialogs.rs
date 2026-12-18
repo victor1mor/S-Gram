@@ -274,6 +274,7 @@ impl Client {
         text: &str,
     ) -> Result<bool, InvocationError> {
         self.invoke(&tl::functions::messages::SaveDraft {
+            rich_message: None,
             no_webpage: false,
             invert_media: false,
             reply_to: None,

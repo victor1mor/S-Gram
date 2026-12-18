@@ -1,0 +1,334 @@
+P01 - Camada 237 e contratos Rust e CLI
+Data de início deste registro (UTC): 2026-12-09 16:47:54 UTC
+Base: S-Gram 1.2.0 com a P00 (camada 237 confirmada)
+Referência: Telegram Desktop 7.5.2 / 1044202c31df95c49a2773fddca6ddb8797b0048
+
+Comando - comparação integral de declarações com esquema fixado, formatação e espaços
+@'
+from pathlib import Path
+import hashlib
+import re
+import urllib.request
+uri = "https://raw.githubusercontent.com/telegramdesktop/tdesktop/1044202c31df95c49a2773fddca6ddb8797b0048/Telegram/SourceFiles/mtproto/scheme/api.tl"
+with urllib.request.urlopen(uri, timeout=20) as response:
+    upstream = response.read()
+assert hashlib.sha256(upstream).hexdigest() == "8d4e3e6ff6ab3c1ff76673d61b8c8d7070d99b62400c0d72a3954a742cdcdf63"
+def read(text):
+    assert re.findall(r"(?m)^// LAYER (\d+)\s*$", text) == ["237"]
+    result = []
+    for section in text.split("---functions---"):
+        declarations = {}
+        for line in section.splitlines():
+            m = re.match(r"^([\w.]+)#[0-9a-fA-F]+\b", line)
+            if m:
+                assert m[1] not in declarations, m[1]
+                declarations[m[1]] = " ".join(line.split("//", 1)[0].split())
+        result.append(declarations)
+    return result
+local = read(Path("sgram-tl-types/tl/api.tl").read_text(encoding="utf-8"))
+reference = read(upstream.decode())
+assert local == reference
+print(f"LAYER 237: {len(local[0])} constructors and {len(local[1])} methods; 0 differences in full declarations")
+'@ | python -
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+cargo fmt --all -- --check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+git -c core.safecrlf=false diff --check
+exit $LASTEXITCODE
+
+Código de saída: 0
+Saída final:
+LAYER 237: 1793 constructors and 913 methods; 0 differences in full declarations
+
+Comando - compilação de todos os alvos e features
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+cargo check --workspace --all-targets --all-features --locked --offline --message-format=short
+Código de saída do comando de verificação final: 0
+Saída final:
+    Checking sgram v1.2.0
+    Finished `dev` profile [unoptimized] target(s) in 14.19s
+
+Comando - consumidor Rust externo, compilado contra metadados da compilação de workspace
+$sgramP01Deps = (Resolve-Path -LiteralPath 'target/debug/deps').Path
+$sgramP01Rmeta = Get-ChildItem -LiteralPath $sgramP01Deps -Filter 'libsgram_client-*.rmeta' | Where-Object { $_.Length -gt 0 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $sgramP01Rmeta) { throw 'metadata do consumidor ausente' }
+$sgramP01ConsumerDir=Join-Path ([IO.Path]::GetTempPath()) ('sgram-p01-consumer-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $sgramP01ConsumerDir -ErrorAction Stop | Out-Null
+$sgramP01Consumer = Join-Path $sgramP01ConsumerDir 'consumer.rs'
+@'
+use sgram_client::{message::{Button, InputMessage, Key, ReplyMarkup}, tl};
+
+fn main() {
+    let _: tl::enums::KeyboardInlineButton = Button::data("OK", b"ok".to_vec()).raw;
+    let _: tl::enums::KeyboardButton = Key::request_quiz("Quiz").raw;
+    let markup = ReplyMarkup::from_buttons_row(&[Button::url("Link", "https://example.org")]);
+    let _: InputMessage = InputMessage::new()
+        .text("p01")
+        .reply_to(Some(42))
+        .reply_markup(markup);
+}
+'@ | Set-Content -Encoding utf8 -LiteralPath $sgramP01Consumer
+rustc --edition=2024 --emit=metadata --crate-name sgram_p01_consumer --extern "sgram_client=$($sgramP01Rmeta.FullName)" -L "dependency=$sgramP01Deps" --out-dir $sgramP01ConsumerDir $sgramP01Consumer
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Write-Output 'P01: external Rust consumer compiled through the public API'
+
+Código de saída: 0
+Saída final:
+P01: external Rust consumer compiled through the public API
+
+Comando - licença e advisories
+cargo deny --locked --all-features --exclude-dev check licenses
+Código de saída: 0
+Saída final: licenses ok
+
+cargo deny --locked --all-features check advisories
+Código de saída: 1
+Saída final: advisories FAILED (quatro vulnerabilidades, chrono sem manutenção e avisos de yanked).
+
+$sgramP01AdvisoryDb=Join-Path ([System.IO.Path]::GetTempPath()) ('sgram-p01-advisory-'+[guid]::NewGuid().ToString('N'))
+cargo audit --db $sgramP01AdvisoryDb
+Código de saída: 1
+Saída final:
+error: 4 vulnerabilities found!
+warning: 5 allowed warnings found
+IDs: serde_json RUSTSEC-2026-0649, RUSTSEC-2026-0650 e RUSTSEC-2026-0659.
+url: RUSTSEC-2026-0592. chrono sem manutenção: RUSTSEC-2026-0543.
+Os outros avisos são versões yanked de pin-project-lite, serde, serde_core e serde_derive.
+
+git diff --exit-code HEAD -- Cargo.lock
+Código de saída: 0
+Saída final: vazia. O lockfile é idêntico ao da base.
+
+Prova ao vivo (D-2):
+cargo test -p sgram --test vivo_conta --locked p01_camada_237 -- --ignored --exact --nocapture
+Código de saída: pendente (prova ao vivo ainda não executada).
+Saída esperada: P01: camada 237, help.getConfig e get_me OK.
+
+Comando - suíte completa offline
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+$env:CARGO_PROFILE_TEST_DEBUG = '0'
+cargo test --workspace --all-features --locked --offline -j 2
+Código de saída: 0
+Resultados agregados: 304 aprovados, 0 falhas, 20 ignorados.
+Trechos da saída:
+test layer_237_preserves_schema_ids_and_namespaced_responses ... ok
+test p01_camada_237 ... ignored, requer sessão de laboratório já autorizada
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+Comando - smoke da CLI recém-compilada
+$sgramP01Cli = (Resolve-Path -LiteralPath 'target/debug/sgram.exe').Path
+$sgramP01Cli --version
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$sgramP01Cli --help
+exit $LASTEXITCODE
+Código de saída: 0
+Trechos da saída:
+sgram 1.2.0
+S-Gram — motor Telegram mínimo
+Usage: status, login, dialogs, messages, download e send-file foram exibidos.
+
+Comandos - Clippy e documentação
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+$env:RUSTDOCFLAGS = '-D warnings'
+cargo clippy --workspace --all-targets --all-features --locked --offline -j 2 -- -D warnings
+$sgramClippyExit = $LASTEXITCODE
+Write-Output "P01_CLIPPY_EXIT=$sgramClippyExit"
+cargo doc --workspace --all-features --no-deps --locked --offline -j 2
+$sgramDocExit = $LASTEXITCODE
+Write-Output "P01_DOC_EXIT=$sgramDocExit"
+if ($sgramClippyExit -ne 0 -or $sgramDocExit -ne 0) { exit 1 }
+Códigos de saída: Clippy 0, documentação 0.
+Trechos da saída:
+    Finished `dev` profile [unoptimized] target(s) in 8m 12s
+P01_CLIPPY_EXIT=0
+    Finished `dev` profile [unoptimized] target(s) in 1m 55s
+P01_DOC_EXIT=0
+
+Resultado da fatia: validação offline funcional aprovada. P01 permanece aberta por
+handshake ao vivo pendente e gates de advisories reprovados no lockfile da base.
+
+Revalidação de dependências após autorização do mantenedor
+
+cargo update -p serde_json -p url -p serde -p serde_core -p serde_derive -p pin-project-lite
+Código de saída: 0
+Saída selecionada:
+    Updating form_urlencoded v1.2.2 -> v1.2.3
+    Updating pin-project-lite v0.2.17 -> v0.2.19
+    Updating serde v1.0.229 -> v1.0.230
+    Updating serde_core v1.0.229 -> v1.0.230
+    Updating serde_derive v1.0.229 -> v1.0.230
+    Updating serde_json v1.0.154 -> v1.0.157
+    Updating url v2.5.8 -> v2.5.9
+
+cargo update --workspace
+Código de saída: 0
+Saída selecionada após troca de date/time e do serializador auxiliar:
+    Removing chrono v0.4.45
+    Removing serde_with v3.24.0
+    Removing serde_with_macros v3.24.0
+
+cargo deny --locked --all-features check advisories
+Código de saída: 0
+Saída final: advisories ok
+
+cargo deny --locked --all-features --exclude-dev check licenses
+Código de saída: 0
+Saída final: licenses ok
+
+$sgramP01AdvisoryDb=Join-Path ([System.IO.Path]::GetTempPath()) ('sgram-p01-remed-advisory-'+[guid]::NewGuid().ToString('N'))
+cargo audit --db $sgramP01AdvisoryDb
+Código de saída: 0
+Saída selecionada:
+      Loaded 1630 security advisories
+    Scanning Cargo.lock for vulnerabilities (244 crate dependencies)
+
+cargo fmt --all -- --check
+git -c core.safecrlf=false diff --check
+Códigos de saída: 0.
+
+$sgramP01Root=(Resolve-Path -LiteralPath '.').Path
+$sgramExpectedTarget=Join-Path $sgramP01Root 'target'
+$sgramP01Target=Get-Item -LiteralPath $sgramExpectedTarget -ErrorAction Stop
+if ($sgramP01Target.FullName -ne $sgramExpectedTarget -or
+    ($sgramP01Target.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Diretório de compilação inesperado'
+}
+cargo clean --target-dir $sgramExpectedTarget
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+cargo fetch --locked --target x86_64-pc-windows-msvc
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+$env:CARGO_PROFILE_TEST_DEBUG = '0'
+cargo test --workspace --all-features --locked --offline -j 2
+exit $LASTEXITCODE
+Código de saída da cadeia: 0
+Suíte após a correção de dependências: 306 aprovados, 0 falhas, 20 ignorados.
+Trechos da saída:
+test utils::tests::telegram_dates_convert_in_utc_without_wrapping ... ok
+test datacenter_snapshot_keeps_legacy_hex_auth_key ... ok
+test layer_237_preserves_schema_ids_and_namespaced_responses ... ok
+test p01_camada_237 ... ignored, requer sessão de laboratório já autorizada
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+
+$sgramDeps=(Resolve-Path -LiteralPath 'target/debug/deps').Path
+$sgramClient=Get-ChildItem -LiteralPath $sgramDeps -Filter 'libsgram_client-*.rlib' |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $sgramClient) { throw 'Biblioteca do S-Gram ainda não compilada' }
+$sgramScratch=Join-Path ([IO.Path]::GetTempPath()) ('sgram-p01-remed-consumer-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $sgramScratch -ErrorAction Stop | Out-Null
+$sgramConsumer=Join-Path $sgramScratch 'consumer.rs'
+@'
+use sgram_client::{Client, message::{Button, InputMessage, Key, Message, ReplyMarkup}, session::types::PeerRef, tl};
+
+pub fn timestamp(message: &Message) -> i64 {
+    message.date().unix_timestamp()
+}
+
+pub fn configure(client: &Client, peer: PeerRef, message: &Message) {
+    let _ = client.search_messages(peer).min_date(&message.date());
+    let _: tl::enums::KeyboardInlineButton = Button::data("OK", b"ok".to_vec()).raw;
+    let _ = InputMessage::new().reply_markup(ReplyMarkup::from_keys_row(&[Key::text("OK")]));
+}
+'@ | Set-Content -Encoding utf8 -LiteralPath $sgramConsumer
+rustc --edition=2024 --crate-type lib --emit=metadata --crate-name sgram_p01_remed_consumer --extern "sgram_client=$($sgramClient.FullName)" -L "dependency=$sgramDeps" --out-dir $sgramScratch $sgramConsumer
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Write-Output 'P01: external Rust consumer compiled through the migrated public date API'
+
+Código de saída: 0
+Saída final:
+P01: external Rust consumer compiled through the migrated public date API
+
+$sgramP01Cli = (Resolve-Path -LiteralPath 'target/debug/sgram.exe').Path
+$sgramP01Cli --version
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$sgramP01Cli --help | Select-String 'Usage|^  sgram'
+exit $LASTEXITCODE
+Código de saída: 0
+Saída selecionada: sgram 1.2.0 e os seis comandos disponíveis.
+
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+$env:RUSTDOCFLAGS = '-D warnings'
+cargo clippy --workspace --all-targets --all-features --locked --offline -j 2 -- -D warnings
+$sgramClippyExit = $LASTEXITCODE
+Write-Output "P01_CLIPPY_EXIT=$sgramClippyExit"
+cargo doc --workspace --all-features --no-deps --locked --offline -j 2
+$sgramDocExit = $LASTEXITCODE
+Write-Output "P01_DOC_EXIT=$sgramDocExit"
+if ($sgramClippyExit -ne 0 -or $sgramDocExit -ne 0) { exit 1 }
+Códigos de saída: Clippy 0, rustdoc 0.
+Saída selecionada:
+    Finished `dev` profile [unoptimized] target(s) in 12m 06s
+P01_CLIPPY_EXIT=0
+    Finished `dev` profile [unoptimized] target(s) in 2m 52s
+P01_DOC_EXIT=0
+
+Resultado da revalidação: gates funcionais e de dependências aprovados no Windows.
+A P01 permanece aberta exclusivamente pela prova autenticada do handshake.
+As variáveis do laboratório não estavam disponíveis na execução. A prova não foi acionada.
+
+Tentativa de prova real executada pelo mantenedor
+
+cargo test -p sgram --test vivo_conta --locked p01_camada_237 -- --ignored --exact --nocapture
+Código de saída: não exibido no trecho enviado.
+Trechos confirmados:
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 27s
+running 1 test
+test p01_camada_237 ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.01s
+
+Motivo: checagem das variáveis do laboratório falhou em sgram/tests/conta_teste/mod.rs:36,
+antes de abrir a sessão de teste e antes de conectar ao Telegram.
+Resultado da tentativa: configuração do terminal pendente. Handshake ainda sem evidência.
+
+Prova real da P01 executada pelo mantenedor e confirmada em 09/12/2026
+
+cargo test -p sgram --test vivo_conta --locked p01_camada_237 -- --ignored --exact --nocapture
+Código de saída: não impresso no trecho enviado. O runner confirmou resultado ok.
+Saída final:
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.13s
+running 1 test
+P01: camada 237, help.getConfig e get_me OK
+test p01_camada_237 ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 5 filtered out; finished in 7.05s
+
+Fechamento: handshake da camada 237 e RPC autenticada aprovados na conta de teste.
+Os gates funcionais e de dependências da revalidação também passaram.
+
+Reaplicação sobre a v2.0.0 (2026-12-18)
+A P01 foi refeita sobre a v2.0.0, que já trocou `chrono` por `jiff`. Entraram o esquema da
+camada 237, o gerador e os ajustes de código dos novos campos e construtores. Ficaram de fora,
+por já estarem resolvidos de outro jeito na v2.0.0: a troca de datas para `time`, a troca de
+`serde_with` por `hex` e as subidas de versão de `url` e `serde_json` (o lockfile é o da v2.0.0).
+
+Comando - comparação integral de declarações com esquema fixado (o mesmo do início deste registro)
+Código de saída: 0
+Saída final:
+LAYER 237: 1793 constructors and 913 methods; 0 differences in full declarations
+
+cargo check --workspace --all-targets --all-features --locked
+Código de saída: 0
+
+cargo test --workspace --all-features --locked
+Código de saída: 0
+Resultados agregados: 314 aprovados, 0 falhas, 20 ignorados (os ignorados exigem conta real).
+Trechos da saída:
+test layer_237_preserves_schema_ids_and_namespaced_responses ... ok
+test client::chats::tests::cached_self_ref_resolves_without_a_connection ... ok
+test client::files::transfer_tests::buffered_chunks_finish_out_of_order_but_yield_by_offset ... ok
+test storages::private_path::tests::creates_private_session_and_rejects_shared_parent ... ok
+
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+Código de saída: 0 (resta o aviso de dependência `bytes` sem uso em sgram-mtproto, que já existia na v2.0.0)
+
+cargo doc --workspace --all-features --no-deps --locked, com RUSTDOCFLAGS=-D warnings
+Código de saída: 0
+
+cargo fmt --all -- --check
+Código de saída: 0
+
+cargo deny --locked --all-features check advisories / licenses (--exclude-dev) / bans
+Saída final: advisories ok, licenses ok, bans ok
+
+Prova ao vivo: não repetida nesta reaplicação. A prova de 09/12/2026 acima foi feita com o
+código da P01 original sobre a 1.2.0. Para repetir no ramo reaplicado, use o comando de
+`docs/PARIDADE-TELEGRAM.md`, seção P01.

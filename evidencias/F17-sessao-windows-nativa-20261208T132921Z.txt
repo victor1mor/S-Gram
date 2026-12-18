@@ -1,0 +1,98 @@
+F17 — Abertura de sessão no Windows e repetição da retomada
+2026-12-08. Código da candidata de manutenção 1.2.1 (anterior à v2.0.0).
+S-Gram 1.2.1 candidata e Telethon 1.46.0 com cryptg 0.6.1.
+Mesmas sessões dedicadas e mesmos documentos de teste de 10 e 100 MiB. Sem novo login, logout ou upload.
+Windows e WSL2 executados em sequência. Quatro pares por tamanho, em ordem alternada.
+Prefixos de 5 e 50 MiB sincronizados em disco antes da interrupção. Cada retomada gravou só o sufixo em blocos de 512 KiB e conferiu o arquivo completo byte a byte.
+
+Mudança
+O Windows valida proprietário e entradas de acesso a partir de handles do diretório e do arquivo. Permissões de concessão ficam restritas à conta atual, ao sistema local e ao grupo local de administradores. Caminhos de nova sessão continuam usando o provisionamento em PowerShell, seguido da validação nativa.
+DACL nula ou não verificável e pontos de nova análise são recusados. O código FFI está confinado ao módulo Windows. O lockfile só passou a registrar o uso direto da versão 0.61.2 de windows-sys já presente.
+
+Verificações de código, compilação e medição
+cargo test --offline -p sgram-session private_path::tests -- --nocapture — saída 101; 0 testes executados. O lint da crate bloqueou FFI na primeira compilação. A exceção ficou restrita ao módulo Windows.
+cargo test --offline --locked -p sgram-session private_path::tests -- --nocapture — saída 0; 1 teste passou. Criou um arquivo privado, reabriu, recusou compartilhar o arquivo, aceitou depois de remover essa regra e recusou compartilhar o diretório.
+cargo build --release --locked -p sgram --bin sgram --example medir_download --example medir_fases — saída 0, 0 testes; 57.13 s. A sonda de fases foi compilada a partir da fonte temporária já usada na F16 e retirada da árvore versionada.
+wsl -d Ubuntu-24.04 -- /bin/bash ./target/benchmark-live/prepare-wsl-f17.sh — saída 0, 0 testes; build de 25.81 s com a mesma fonte em ext4.
+& ./target/benchmark-live/run-fases-f17.ps1 -Platform windows — saída 0; oito aberturas medidas em quatro pares, alternando a ordem. Log f17-session-phases.log.
+& ./target/benchmark-live/run-resume.ps1 -Platform windows — saída 0; 4 checkpoints e 16 retomadas verificadas. Log resume-windows-20261208T131608Z.jsonl.
+& ./target/benchmark-live/run-resume.ps1 -Platform wsl — saída 0; 4 checkpoints e 16 retomadas verificadas. Log resume-wsl-20261208T132155Z.jsonl.
+& ./target/benchmark-live/verify-f16.ps1 -Platform windows — saída 0; um download pela CLI sgram download me verificado byte a byte e uma checagem da autorização do Telethon. As duas sessões seguiram autorizadas.
+wsl -d Ubuntu-24.04 -- /usr/bin/findmnt -rn -o TARGET — saída 0, 0 testes; nenhuma montagem temporária de sessão remanescente.
+
+Abertura de sessão no Windows
+Os dois medidores abriram a mesma sessão em processos novos. A abertura foi cronometrada antes da autorização e da busca de mensagem.
+| Pair | PowerShell open (ms) | Native open (ms) |
+|---|---:|---:|
+| 1 | 953.814 | 7.688 |
+| 2 | 796.881 | 9.682 |
+| 3 | 884.683 | 7.465 |
+| 4 | 870.637 | 7.202 |
+Medianas de 877,66 ms com PowerShell e 7,58 ms com Win32.
+
+Retomada
+| Platform | File / checkpoint | S-Gram remainder | Telethon remainder | S-Gram recovery | Telethon recovery | Faster recovery |
+|---|---|---:|---:|---:|---:|---|
+| Windows 11 | 10 MiB / 5 MiB | 3.45 s | 3.19 s | 4.58 s | 4.48 s | Telethon by 0.10 s |
+| Windows 11 | 100 MiB / 50 MiB | 26.84 s | 23.66 s | 28.00 s | 24.88 s | Telethon by 3.12 s |
+| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 3.54 s | 3.57 s | 5.12 s | 5.09 s | Telethon by 0.04 s |
+| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 26.71 s | 26.73 s | 27.81 s | 27.92 s | S-Gram by 0.11 s |
+
+| Platform | File | S-Gram setup before (s) | S-Gram setup after (s) | Telethon setup before (s) | Telethon setup after (s) | S-Gram recovery rounds won |
+|---|---|---:|---:|---:|---:|---:|
+| Windows 11 | 10 MiB | 1.889 | 1.067 | 1.242 | 1.286 | 1/4 |
+| Windows 11 | 100 MiB | 2.118 | 1.164 | 1.347 | 1.272 | 1/4 |
+| Ubuntu 24.04 (WSL2) | 10 MiB | 1.220 | 1.532 | 1.205 | 1.515 | 3/4 |
+| Ubuntu 24.04 (WSL2) | 100 MiB | 1.184 | 1.105 | 1.294 | 1.188 | 2/4 |
+
+### Windows 11
+
+Started at 2026-12-08T13:16:09.418643+00:00. `Windows-11-10.0.26300-SP0`, AMD64, Python 3.14.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 3.147 | 4.170 | 3.485 | 4.901 |
+| 10 MiB | 2 | 3.551 | 4.623 | 3.183 | 4.455 |
+| 10 MiB | 3 | 3.347 | 4.540 | 3.206 | 4.506 |
+| 10 MiB | 4 | 5.039 | 6.099 | 2.981 | 4.204 |
+| 100 MiB | 1 | 37.446 | 38.788 | 27.113 | 28.534 |
+| 100 MiB | 2 | 22.908 | 23.936 | 22.634 | 23.946 |
+| 100 MiB | 3 | 26.591 | 27.762 | 24.520 | 25.752 |
+| 100 MiB | 4 | 27.091 | 28.248 | 22.792 | 24.015 |
+
+### Ubuntu 24.04 (WSL2)
+
+Started at 2026-12-08T13:21:55.810748+00:00. `Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39`, x86_64, Python 3.12.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 3.671 | 5.158 | 3.644 | 5.227 |
+| 10 MiB | 2 | 4.309 | 5.886 | 3.266 | 4.628 |
+| 10 MiB | 3 | 3.407 | 4.743 | 3.502 | 4.949 |
+| 10 MiB | 4 | 3.407 | 5.091 | 3.839 | 5.506 |
+| 100 MiB | 1 | 25.345 | 26.422 | 27.904 | 29.133 |
+| 100 MiB | 2 | 25.161 | 26.247 | 25.517 | 26.680 |
+| 100 MiB | 3 | 30.543 | 31.758 | 26.164 | 27.331 |
+| 100 MiB | 4 | 28.074 | 29.198 | 27.292 | 28.502 |
+
+Escopo da prova
+A série com quatro pares por caso registra a variação observada. A alteração nativa roda só no Windows. A medição não cobriu queda de rede, expiração de referência, Linux nativo, macOS ou formatos raros de ACL em volumes de terceiros.
+
+Verificações completas no Windows, com CARGO_PROFILE_DEV_DEBUG=0 e CARGO_BUILD_JOBS=6
+cargo fmt --all -- --check — saída 0, 0 testes.
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings — saída 0, 0 testes.
+cargo test --workspace --all-features --locked — primeira execução, saída 101; 131 passaram, 1 falhou e 7 ignorados até a interrupção. O teste exigia registrar windows-sys em sgram-session/DEPS.md.
+cargo test --workspace --all-features --locked — após documentar a dependência, saída 0; 306 passaram, 0 falharam e 19 ignorados.
+cargo doc --workspace --all-features --no-deps --locked — saída 0, 0 testes; RUSTDOCFLAGS=-D warnings.
+cargo deny --locked --all-features check advisories — saída 0, 0 testes; advisories ok.
+cargo deny --locked --all-features --exclude-dev check licenses — saída 0, 0 testes; licenses ok.
+cargo audit --db target/advisory-db-f17-20261208T132746Z — saída 0, 0 testes; 1629 registros na base, 244 dependências verificadas.
+git diff --check — saída 0, 0 testes.
+A ordem, os tamanhos, os checkpoints, os totais e as medianas foram conferidos nos JSONL das duas séries.
+
+Nota da reaplicação sobre a v2.0.0 (2026-12-18)
+A medição acima foi feita na candidata 1.2.1. Na v2.0.0 o arquivo `private_path.rs` era igual
+ao da base medida, e a mudança entrou sem adaptação. O `windows-sys` 0.61.2 continua sendo a
+versão que o lockfile já traz por outras dependências; a versão mais nova publicada (0.101.0)
+não foi adotada para não duplicar a crate. O teste `creates_private_session_and_rejects_shared_parent`
+passa no Windows no ramo reaplicado.

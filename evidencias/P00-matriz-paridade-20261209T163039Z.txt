@@ -1,0 +1,105 @@
+P00 - Matriz de paridade com o Telegram
+Data da evidência (UTC): 2026-12-09 16:30:39 UTC
+Release pública usada na comparação: aab1aa1394a5384301c48aa2b19e3518666bf8a5
+
+Comando 1 - comparar os esquemas e registrar as referências publicadas
+@'
+import collections, concurrent.futures, hashlib, json, re, urllib.request
+from pathlib import Path
+urls={
+"JSON":"https://core.telegram.org/schema/json",
+"desktop TL":"https://raw.githubusercontent.com/telegramdesktop/tdesktop/1044202c31df95c49a2773fddca6ddb8797b0048/Telegram/SourceFiles/mtproto/scheme/api.tl",
+"android TL":"https://raw.githubusercontent.com/TelegramMessenger/Telegram-Android/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/tgnet/TLRPC.java",
+"android release source":"https://raw.githubusercontent.com/TelegramMessenger/Telegram-Android/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/gradle.properties",
+"WebA HTML":"https://web.telegram.org/a/",
+"WebK HTML":"https://web.telegram.org/k/"}
+def fetch(item):
+ k,u=item
+ with urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0"}),timeout=20) as s: return k,s.read()
+with concurrent.futures.ThreadPoolExecutor() as pool: result=dict(pool.map(fetch,urls.items()))
+def tl(text):
+ constructors,methods=text.split("---functions---",1)
+ pat=r"(?m)^([\w.]+)#([0-9a-fA-F]+)\b"
+ return [{n:int(h,16) for n,h in re.findall(pat,s)} for s in (methods,constructors)]
+local=tl(Path("sgram-tl-types/tl/api.tl").read_text(encoding="utf-8"))
+for k,data in result.items():
+ print(f"{k} SHA-256 {hashlib.sha256(data).hexdigest()}")
+ if k=="JSON":
+  obj=json.loads(data)
+  parsed=[{item[name]:int(item["id"]) & 0xffffffff for item in obj[section]} for section,name in [("methods","method"),("constructors","predicate")]]
+ elif k=="desktop TL":
+  txt=data.decode()
+  print(re.findall(r"(?im)^//\s*layer\s+\d+",txt))
+  parsed=tl(txt)
+ elif k.startswith("android"):
+  print(" / ".join(re.findall(r"(?m)^.*(?:LAYER\s*=|APP_VERSION_(?:NAME|CODE)=).*$",data.decode())))
+  continue
+ else:
+  print(re.findall(r'<script[^>]*?\bsrc=["\']([^"\']+)',data.decode()))
+  continue
+ for label,target,ours in zip(("Methods","Constructors"),parsed,local):
+  shared=target.keys() & ours.keys()
+  same=sum(target[n]==ours[n] for n in shared)
+  print(label,"target",len(target),"sgram",len(ours),"same",same,"changed",len(shared)-same,"target only",len(target.keys()-ours),"sgram only",len(ours.keys()-target))
+'@ | python -
+
+Código de saída: 0
+Saída final:
+JSON SHA-256 41184a3013dc6494beced0b5e033fa5bf43a149047dca362b9af51606254f46e
+Methods target 783 sgram 754 same 742 changed 10 target only 31 sgram only 2
+Constructors target 1573 sgram 1541 same 1512 changed 28 target only 33 sgram only 1
+desktop TL SHA-256 8d4e3e6ff6ab3c1ff76673d61b8c8d7070d99b62400c0d72a3954a742cdcdf63
+['// LAYER 237']
+Methods target 913 sgram 754 same 729 changed 23 target only 161 sgram only 2
+Constructors target 1793 sgram 1541 same 1462 changed 61 target only 270 sgram only 18
+android TL SHA-256 29b9f138d8d3f0a6c75c772892af315218454c3759d6bba8dac2759faa6ff36c
+    public static final int LAYER = 237;
+android release source SHA-256 a21f49adb1b2d2a663b96d47d03ad750c7dcca8300ec7d0bb70a9c19f28a7e12
+APP_VERSION_CODE=7421 / APP_VERSION_NAME=13.4.6
+WebA HTML SHA-256 5f7d8a5218daff526ecac6196cb0adc86fada61ab36e79597ede56b74ef2071b
+['./redirect.js', './initialChat.js', './assets/index-rWKIZn0L.js', './compatTest.js']
+WebK HTML SHA-256 d5a32eded63ddea55ffb4d2a07aeff5932086862bc9884a1b5ff99af0af78abc
+['./index-Dthh6gB6.js']
+
+Comando 2 - validar inventário, ordem e vínculos locais
+@'
+from collections import Counter
+from pathlib import Path
+import re
+doc=Path("docs/PARIDADE-TELEGRAM.md")
+data=doc.read_text(encoding="utf-8")
+assert data.endswith("\n")
+assert not any(line.rstrip() != line for line in data.splitlines())
+cases=re.findall(r"(?m)^\| (P\d{2}\.\d{2}) \| (.+) \|$",data)
+ids=[key for key,_ in cases]
+assert ids and len(ids)==len(set(ids)), "empty inventory or duplicate ID"
+expected=[f"P{n:02}" for n in range(25)]
+assert sorted(set(key.split(".")[0] for key in ids))==expected[1:]
+assert re.findall(r"(?m)^\| (P\d{2}) \|",data)==expected
+for key,columns in cases:
+    assert len(columns.split(" | "))==4 and all(column.strip() for column in columns.split(" | ")),key
+for target in re.findall(r"\]\((\.\./[^)]+)\)",data):
+    assert (doc.parent/target).is_file(),target
+print(f"{len(ids)} grupos de casos únicos, {len(expected)} fatias em ordem, referências locais válidas")
+print("Distribuição "+", ".join(f"{n}={c}" for n,c in sorted(Counter(key.split(".")[0] for key in ids).items())))
+'@ | python -
+
+Código de saída: 0
+Saída final (acentuação restaurada após conversão no terminal):
+64 grupos de casos únicos, 25 fatias em ordem, referências locais válidas
+Distribuição P01=2, P02=2, P03=5, P04=2, P05=3, P06=4, P07=5, P08=3, P09=4, P10=3, P11=2, P12=1, P13=2, P14=2, P15=2, P16=1, P17=2, P18=2, P19=2, P20=5, P21=3, P22=3, P23=2, P24=2
+
+Resultado: inventário e fontes verificados. O mantenedor confirmou em 09/12/2026 o
+alvo da P01 na camada 237 do Telegram Desktop 7.5.2.
+Escopo desta prova: documentação e metadados públicos. Não houve prova de login nem de
+handshake da camada 237 pelo S-Gram.
+
+Nota da reaplicação sobre a v2.0.0 (2026-12-18)
+A matriz foi trazida sem referências locais: saíram o hash da base privada, os vínculos para
+arquivos internos que não existem no repositório público e o nome da interface de outro projeto.
+O Comando 2 foi executado de novo sobre `docs/PARIDADE-TELEGRAM.md` reaplicado.
+Código de saída: 0
+Saída final:
+64 grupos de casos únicos, 25 fatias em ordem, referências locais válidas
+Distribuição P01=2, P02=2, P03=5, P04=2, P05=3, P06=4, P07=5, P08=3, P09=4, P10=3, P11=2, P12=1, P13=2, P14=2, P15=2, P16=1, P17=2, P18=2, P19=2, P20=5, P21=3, P22=3, P23=2, P24=2
+O Comando 1 (rede) não foi repetido; a saída acima é a registrada em 09/12/2026.

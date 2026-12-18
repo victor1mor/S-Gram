@@ -41,6 +41,7 @@ impl Dialog {
         let peer_id = match dialog {
             tl::enums::Dialog::Dialog(ref dialog) => dialog.peer.clone().into(),
             tl::enums::Dialog::Folder(ref dialog) => dialog.peer.clone().into(),
+            tl::enums::Dialog::Community(ref dialog) => PeerId::channel(dialog.community_id),
         };
 
         let peer = peers
@@ -60,7 +61,7 @@ impl Dialog {
                     m,
                     Some(PeerRef {
                         id: peer.id(),
-                        auth: peer.auth().unwrap(),
+                        auth: peer.auth().unwrap_or_default(),
                     }),
                     peers.handle(),
                 )
@@ -79,7 +80,7 @@ impl Dialog {
     pub fn peer_ref(&self) -> PeerRef {
         PeerRef {
             id: self.peer.id(),
-            auth: self.peer.auth().unwrap(),
+            auth: self.peer.auth().unwrap_or_default(),
         }
     }
 

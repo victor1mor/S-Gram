@@ -41,6 +41,27 @@ Beyond speed, S-Gram 1.2.0 closes the download gaps found in a code comparison w
 it resumes a download from any 512 KiB boundary and refreshes an expired file reference at any
 point of the download, continuing at the exact byte where it stopped.
 
+### Download resumption
+
+On 2026-12-08, the S-Gram 1.2.1 candidate resumed known-size documents with up to four
+512 KiB requests in flight and wrote blocks in file order. Telethon 1.46.0 ran with
+`cryptg` 0.6.1. Both clients reused their authorized sessions from the previous run
+and used the same documents. Each fresh process
+finished a download from a durable half-file checkpoint. Recovery includes opening
+the session, reconnecting, locating the document and syncing the finished file.
+
+| Platform | File / checkpoint | S-Gram remainder | Telethon remainder | S-Gram recovery | Telethon recovery | Faster recovery |
+|---|---|---:|---:|---:|---:|---|
+| Windows 11 | 10 MiB / 5 MiB | 1.65 s | 3.32 s | 2.71 s | 4.65 s | S-Gram 1.72× |
+| Windows 11 | 100 MiB / 50 MiB | 7.35 s | 23.11 s | 8.59 s | 24.39 s | S-Gram 2.84× |
+| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 1.94 s | 3.61 s | 3.34 s | 4.98 s | S-Gram 1.49× |
+| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 10.55 s | 28.17 s | 11.81 s | 29.37 s | S-Gram 2.49× |
+
+S-Gram recovered faster in all 16 paired rounds. The table shows medians of four
+rounds per size and platform. All 32 finished files matched the fixture bytes.
+See the [per-round results](bench/RESULTS.md#download-resumption-with-ordered-prefetch) and the
+[previous run](bench/RESULTS.md#download-resumption-after-native-windows-permission-checks).
+
 ## CLI quick start
 
 ```sh

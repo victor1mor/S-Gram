@@ -666,6 +666,7 @@ impl MessageBoxes {
                 chats,
                 users,
                 intermediate_state: state,
+                topics,
             }) => {
                 debug!("handling partial difference {:?}", state);
                 finish = false;
@@ -676,6 +677,7 @@ impl MessageBoxes {
                     chats,
                     users,
                     state,
+                    topics,
                 })
             }
             tl::enums::updates::Difference::TooLong(diff) => {
@@ -707,6 +709,7 @@ impl MessageBoxes {
             chats,
             users,
             state: tl::enums::updates::State::State(state),
+            ..
         }: tl::types::updates::Difference,
     ) -> defs::UpdateAndPeers {
         self.date = state.date;
@@ -817,7 +820,7 @@ impl MessageBoxes {
 
         self.push_gap(key, None);
 
-        let tl::types::updates::ChannelDifference {
+        let Some(tl::types::updates::ChannelDifference {
             r#final,
             pts,
             timeout,
@@ -825,7 +828,13 @@ impl MessageBoxes {
             other_updates: updates,
             chats,
             users,
-        } = adaptor::adapt_channel_difference(difference);
+            ..
+        }) = adaptor::adapt_channel_difference(difference)
+        else {
+            log::warn!("Telegram returned a channel difference without a usable pts");
+            self.try_end_get_diff(key);
+            return (Vec::new(), Vec::new(), Vec::new());
+        };
 
         if r#final {
             debug!(
