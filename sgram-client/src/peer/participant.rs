@@ -6,7 +6,7 @@
 // option. This file may not be copied, modified, or distributed
 // except according to those terms.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sgram_session::types::PeerId;
 use sgram_tl_types as tl;
 
@@ -92,7 +92,7 @@ impl Participant {
 
 impl Normal {
     /// Date when the participant joined.
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> Timestamp {
         utils::date(self.date)
     }
 
@@ -129,7 +129,7 @@ impl Admin {
         self.promoted_by.map(PeerId::user)
     }
 
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> Timestamp {
         utils::date(self.date)
     }
 
@@ -154,7 +154,7 @@ impl Banned {
         PeerId::user(self.kicked_by)
     }
 
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> Timestamp {
         utils::date(self.date)
     }
 
