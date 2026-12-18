@@ -125,3 +125,87 @@ Started at 2026-12-08T12:32:54.428829+00:00. `Linux-6.18.58.1-microsoft-standard
 | 100 MiB | 2 | 38.544 | 39.712 | 27.362 | 28.608 |
 | 100 MiB | 3 | 29.734 | 31.285 | 26.329 | 27.497 |
 | 100 MiB | 4 | 27.330 | 28.484 | 30.079 | 31.438 |
+
+## Download resumption after native Windows permission checks
+
+Measured on 2026-12-08 with the S-Gram 1.2.1 candidate and Telethon 1.46.0 with
+`cryptg` 0.6.1 enabled. The same machine ran Windows and WSL2 sequentially and reused
+the authorized test sessions and 10 and 100 MiB documents from the
+[previous run](#download-resumption-after-the-saved-messages-lookup-fix).
+Each fresh process resumed at a durable half-file checkpoint with 512 KiB requests.
+Four paired rounds per size alternated the clients. Verification of every completed
+file byte for byte followed the clocks.
+
+On Windows, S-Gram reads the owner and discretionary access rules from handles to
+the existing directory and file. The policy still accepts grants only for the current
+user, Local System or built-in Administrators. The existing PowerShell script
+provisions missing paths, followed by the native validation. See the
+[Windows security descriptor API](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo).
+
+In four alternating pairs of fresh Windows processes on the same session, the median
+for `SqliteSession::open` fell from 877.66 ms to 7.58 ms. The probe timed the
+open separately from the authorization RPC and message lookup.
+
+| Pair | PowerShell open (ms) | Native open (ms) |
+|---|---:|---:|
+| 1 | 953.814 | 7.688 |
+| 2 | 796.881 | 9.682 |
+| 3 | 884.683 | 7.465 |
+| 4 | 870.637 | 7.202 |
+
+| Platform | File / checkpoint | S-Gram remainder | Telethon remainder | S-Gram recovery | Telethon recovery | Faster recovery |
+|---|---|---:|---:|---:|---:|---|
+| Windows 11 | 10 MiB / 5 MiB | 3.45 s | 3.19 s | 4.58 s | 4.48 s | Telethon by 0.10 s |
+| Windows 11 | 100 MiB / 50 MiB | 26.84 s | 23.66 s | 28.00 s | 24.88 s | Telethon by 3.12 s |
+| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 3.54 s | 3.57 s | 5.12 s | 5.09 s | Telethon by 0.04 s |
+| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 26.71 s | 26.73 s | 27.81 s | 27.92 s | S-Gram by 0.11 s |
+
+Setup is the difference between recovery and remainder for each trial. The table
+reports the medians of that difference and the count of paired rounds with a shorter
+S-Gram recovery. The previous and current transfer series were run at different times.
+The opening probe isolates the permission-check change.
+
+| Platform | File | S-Gram setup before (s) | S-Gram setup after (s) | Telethon setup before (s) | Telethon setup after (s) | S-Gram recovery rounds won |
+|---|---|---:|---:|---:|---:|---:|
+| Windows 11 | 10 MiB | 1.889 | 1.067 | 1.242 | 1.286 | 1/4 |
+| Windows 11 | 100 MiB | 2.118 | 1.164 | 1.347 | 1.272 | 1/4 |
+| Ubuntu 24.04 (WSL2) | 10 MiB | 1.220 | 1.532 | 1.205 | 1.515 | 3/4 |
+| Ubuntu 24.04 (WSL2) | 100 MiB | 1.184 | 1.105 | 1.294 | 1.188 | 2/4 |
+
+At 10 MiB on Windows, the S-Gram setup median fell from 1.889 s to 1.067 s and the
+recovery median from 5.36 s to 4.58 s. Telethon recovered in 4.48 s. At 100 MiB on
+Windows, S-Gram's median setup was shorter and Telethon transferred the remainder faster.
+The WSL2 executable uses the Unix permission check. In this run, the median recovery
+margins on WSL2 were 0.04 s in Telethon's favor at 10 MiB and 0.11 s in S-Gram's favor
+at 100 MiB. S-Gram led in three of four WSL2 10 MiB rounds despite the slightly higher
+median. The small median gaps are within the observed trial-to-trial variation.
+
+### Windows 11
+
+Started at 2026-12-08T13:16:09.418643+00:00. `Windows-11-10.0.26300-SP0`, AMD64, Python 3.14.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 3.147 | 4.170 | 3.485 | 4.901 |
+| 10 MiB | 2 | 3.551 | 4.623 | 3.183 | 4.455 |
+| 10 MiB | 3 | 3.347 | 4.540 | 3.206 | 4.506 |
+| 10 MiB | 4 | 5.039 | 6.099 | 2.981 | 4.204 |
+| 100 MiB | 1 | 37.446 | 38.788 | 27.113 | 28.534 |
+| 100 MiB | 2 | 22.908 | 23.936 | 22.634 | 23.946 |
+| 100 MiB | 3 | 26.591 | 27.762 | 24.520 | 25.752 |
+| 100 MiB | 4 | 27.091 | 28.248 | 22.792 | 24.015 |
+
+### Ubuntu 24.04 (WSL2)
+
+Started at 2026-12-08T13:21:55.810748+00:00. `Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39`, x86_64, Python 3.12.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 3.671 | 5.158 | 3.644 | 5.227 |
+| 10 MiB | 2 | 4.309 | 5.886 | 3.266 | 4.628 |
+| 10 MiB | 3 | 3.407 | 4.743 | 3.502 | 4.949 |
+| 10 MiB | 4 | 3.407 | 5.091 | 3.839 | 5.506 |
+| 100 MiB | 1 | 25.345 | 26.422 | 27.904 | 29.133 |
+| 100 MiB | 2 | 25.161 | 26.247 | 25.517 | 26.680 |
+| 100 MiB | 3 | 30.543 | 31.758 | 26.164 | 27.331 |
+| 100 MiB | 4 | 28.074 | 29.198 | 27.292 | 28.502 |

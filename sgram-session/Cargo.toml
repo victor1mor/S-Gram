@@ -24,6 +24,14 @@ tokio = { version = "1.47.1", default-features = false, features = ["sync"] }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_with = { version = "3", features = ["hex"], optional = true }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", optional = true, features = [
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 serde_json = "1.0.150"
 tokio = { version = "1.47.1", default-features = false, features = ["rt", "time"] }
@@ -31,5 +39,5 @@ toml = "1.2.3"
 
 [features]
 default = ["sqlite-storage"]
-sqlite-storage = ["dep:libsql"]
+sqlite-storage = ["dep:libsql", "dep:windows-sys"]
 serde = ["dep:serde", "dep:serde_with"]

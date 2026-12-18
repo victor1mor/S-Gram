@@ -43,23 +43,27 @@ point of the download, continuing at the exact byte where it stopped.
 
 ### Download resumption
 
-On 2026-12-08, the S-Gram 1.2.1 candidate and Telethon 1.46.0 with `cryptg` 0.6.1
-repeated an interruption test with existing sessions and the same 10 and 100 MiB files.
-After a durable checkpoint at 5 or 50 MiB, a new process wrote the remainder. Recovery covers
-opening the session, reconnecting, finding the document and syncing the finished file.
-Each cell shows the median of four paired rounds.
+On 2026-12-08, native Windows permission checks reduced the median time to open the
+existing S-Gram session from **878 ms to 7.6 ms**. Both the session file and its parent
+directory still have their owner and access rules checked.
+
+The S-Gram 1.2.1 candidate and Telethon 1.46.0 with `cryptg` 0.6.1 reused the same
+test sessions and documents. Each fresh process finished a download from a durable
+half-file checkpoint. Recovery covers opening the session, reconnecting, finding the
+document and syncing the finished file. The table reports four paired rounds per size.
 
 | Platform | File / checkpoint | S-Gram remainder | Telethon remainder | S-Gram recovery | Telethon recovery | Faster recovery |
 |---|---|---:|---:|---:|---:|---|
-| Windows 11 | 10 MiB / 5 MiB | 3.53 s | 3.09 s | 5.36 s | 4.33 s | Telethon by 1.03 s |
-| Windows 11 | 100 MiB / 50 MiB | 23.97 s | 25.83 s | 27.43 s | 27.20 s | Telethon by 0.23 s |
-| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 3.58 s | 3.21 s | 4.78 s | 4.46 s | Telethon by 0.32 s |
-| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 28.54 s | 28.69 s | 29.91 s | 29.98 s | S-Gram by 0.07 s |
+| Windows 11 | 10 MiB / 5 MiB | 3.45 s | 3.19 s | 4.58 s | 4.48 s | Telethon by 0.10 s |
+| Windows 11 | 100 MiB / 50 MiB | 26.84 s | 23.66 s | 28.00 s | 24.88 s | Telethon by 3.12 s |
+| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 3.54 s | 3.57 s | 5.12 s | 5.09 s | Telethon by 0.04 s |
+| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 26.71 s | 26.73 s | 27.81 s | 27.92 s | S-Gram by 0.11 s |
 
-At 100 MiB, S-Gram wrote the remainder faster on both platforms. The two clients were
-within 0.24 s on median recovery and each led in two of four rounds on each platform.
-Telethon recovered faster at 10 MiB. All 32 completed files matched the fixture bytes.
-See the [diagnosis and per-round results](bench/RESULTS.md#download-resumption-after-the-saved-messages-lookup-fix).
+The Windows 10 MiB recovery gap narrowed from 1.03 s to 0.10 s. On WSL2, S-Gram
+recovered faster in three of four 10 MiB rounds and Telethon had the lower median.
+Differences use unrounded medians. All 32 finished files matched the fixture bytes.
+See the [diagnosis and per-round results](bench/RESULTS.md#download-resumption-after-native-windows-permission-checks) and the
+[previous run](bench/RESULTS.md#download-resumption-after-the-saved-messages-lookup-fix).
 
 ## CLI quick start
 

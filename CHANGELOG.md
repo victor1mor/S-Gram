@@ -7,6 +7,9 @@
   `me` (Saved Messages), saving one `users.getUsers` request per run.
 - `sgram-session`: the SQLite storage no longer guesses the current user when a reused database
   holds more than one "self" entry (for example, after logging in with another account).
+- `sgram-session`: on Windows, opening an existing session checks the owner and access rules of
+  the file and its directory with Win32 calls instead of starting PowerShell (median open time
+  877.66 ms → 7.58 ms in the benchmark). New session paths still use the PowerShell provisioning.
 
 ## v2.0.0 — 2026-12-18
 
