@@ -10,6 +10,10 @@
 - `sgram-session`: on Windows, opening an existing session checks the owner and access rules of
   the file and its directory with Win32 calls instead of starting PowerShell (median open time
   877.66 ms → 7.58 ms in the benchmark). New session paths still use the PowerShell provisioning.
+- `sgram-client`: `download_message_media_from` (and `download_message_media_to`) fetch up to four
+  512 KiB blocks at a time for documents of known size, and still write them in file order. Each
+  block's length is checked; an expired file reference drops pending blocks and resumes at the
+  first unwritten byte. Resuming a 100 MiB download from 50 MiB was 2.5–2.8× faster than Telethon.
 
 ## v2.0.0 — 2026-12-18
 

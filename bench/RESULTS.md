@@ -209,3 +209,70 @@ Started at 2026-12-08T13:21:55.810748+00:00. `Linux-6.18.58.1-microsoft-standard
 | 100 MiB | 2 | 25.161 | 26.247 | 25.517 | 26.680 |
 | 100 MiB | 3 | 30.543 | 31.758 | 26.164 | 27.331 |
 | 100 MiB | 4 | 28.074 | 29.198 | 27.292 | 28.502 |
+
+## Download resumption with ordered prefetch
+
+Measured on 2026-12-08 with the S-Gram 1.2.1 candidate and Telethon 1.46.0 with
+`cryptg` 0.6.1 enabled. The same machine ran Windows and WSL2 sequentially and reused
+the same authorized sessions and documents from the
+[previous run](#download-resumption-after-native-windows-permission-checks).
+
+Both clients used 512 KiB requests. S-Gram kept up to four requests in flight for
+documents with a known size and more than one block left. It consumed the responses
+in offset order and validated the length of each block before writing it. If a file
+reference expires, the client drops pending results, refreshes the reference and
+resumes at the first unwritten byte. The aligned end-of-file check is part of the
+request sequence. See the [Telegram file API](https://core.telegram.org/api/files).
+
+Each fresh process resumed from a checkpoint at 5 or 50 MiB. Four paired rounds per
+size alternated the clients. The remainder clock includes the file sync. The recovery
+clock also includes opening the session, authorization and the document lookup. Each
+finished file was verified byte for byte after timing. The recovery factor divides
+the slower client's median time by the faster client's median time.
+
+| Platform | File / checkpoint | S-Gram remainder | Telethon remainder | S-Gram recovery | Telethon recovery | Faster recovery |
+|---|---|---:|---:|---:|---:|---|
+| Windows 11 | 10 MiB / 5 MiB | 1.65 s | 3.32 s | 2.71 s | 4.65 s | S-Gram 1.72× |
+| Windows 11 | 100 MiB / 50 MiB | 7.35 s | 23.11 s | 8.59 s | 24.39 s | S-Gram 2.84× |
+| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 1.94 s | 3.61 s | 3.34 s | 4.98 s | S-Gram 1.49× |
+| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 10.55 s | 28.17 s | 11.81 s | 29.37 s | S-Gram 2.49× |
+
+S-Gram led in all 16 paired recovery rounds. The comparison with the previous S-Gram
+run uses separate series on the same machine.
+
+| Platform | File | S-Gram remainder before (s) | S-Gram remainder after (s) | S-Gram recovery before (s) | S-Gram recovery after (s) | S-Gram recovery rounds won |
+|---|---|---:|---:|---:|---:|---:|
+| Windows 11 | 10 MiB | 3.45 | 1.65 | 4.58 | 2.71 | 4/4 |
+| Windows 11 | 100 MiB | 26.84 | 7.35 | 28.00 | 8.59 | 4/4 |
+| Ubuntu 24.04 (WSL2) | 10 MiB | 3.54 | 1.94 | 5.12 | 3.34 | 4/4 |
+| Ubuntu 24.04 (WSL2) | 100 MiB | 26.71 | 10.55 | 27.81 | 11.81 | 4/4 |
+
+### Windows 11
+
+Started at 2026-12-08T13:58:22.663103+00:00. `Windows-11-10.0.26300-SP0`, AMD64, Python 3.14.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 1.560 | 2.538 | 3.510 | 4.936 |
+| 10 MiB | 2 | 1.933 | 2.993 | 3.135 | 4.370 |
+| 10 MiB | 3 | 1.553 | 2.600 | 3.622 | 5.246 |
+| 10 MiB | 4 | 1.750 | 2.814 | 2.970 | 4.226 |
+| 100 MiB | 1 | 12.246 | 13.451 | 22.855 | 24.079 |
+| 100 MiB | 2 | 6.477 | 7.472 | 22.699 | 24.115 |
+| 100 MiB | 3 | 7.561 | 8.761 | 23.367 | 24.664 |
+| 100 MiB | 4 | 7.132 | 8.426 | 23.413 | 24.784 |
+
+### Ubuntu 24.04 (WSL2)
+
+Started at 2026-12-08T14:02:42.126666+00:00. `Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39`, x86_64, Python 3.12.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 1.989 | 3.230 | 3.137 | 4.366 |
+| 10 MiB | 2 | 2.199 | 3.775 | 3.824 | 5.248 |
+| 10 MiB | 3 | 1.894 | 3.458 | 3.903 | 5.342 |
+| 10 MiB | 4 | 1.892 | 3.094 | 3.396 | 4.717 |
+| 100 MiB | 1 | 10.657 | 11.907 | 31.117 | 32.332 |
+| 100 MiB | 2 | 10.452 | 11.708 | 30.531 | 31.749 |
+| 100 MiB | 3 | 10.980 | 12.251 | 25.807 | 26.984 |
+| 100 MiB | 4 | 9.075 | 10.253 | 25.222 | 26.366 |
