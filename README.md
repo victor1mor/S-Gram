@@ -41,6 +41,26 @@ Beyond speed, S-Gram 1.2.0 closes the download gaps found in a code comparison w
 it resumes a download from any 512 KiB boundary and refreshes an expired file reference at any
 point of the download, continuing at the exact byte where it stopped.
 
+### Download resumption
+
+On 2026-12-08, the S-Gram 1.2.1 candidate and Telethon 1.46.0 with `cryptg` 0.6.1
+repeated an interruption test with existing sessions and the same 10 and 100 MiB files.
+After a durable checkpoint at 5 or 50 MiB, a new process wrote the remainder. Recovery covers
+opening the session, reconnecting, finding the document and syncing the finished file.
+Each cell shows the median of four paired rounds.
+
+| Platform | File / checkpoint | S-Gram remainder | Telethon remainder | S-Gram recovery | Telethon recovery | Faster recovery |
+|---|---|---:|---:|---:|---:|---|
+| Windows 11 | 10 MiB / 5 MiB | 3.53 s | 3.09 s | 5.36 s | 4.33 s | Telethon by 1.03 s |
+| Windows 11 | 100 MiB / 50 MiB | 23.97 s | 25.83 s | 27.43 s | 27.20 s | Telethon by 0.23 s |
+| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 3.58 s | 3.21 s | 4.78 s | 4.46 s | Telethon by 0.32 s |
+| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 28.54 s | 28.69 s | 29.91 s | 29.98 s | S-Gram by 0.07 s |
+
+At 100 MiB, S-Gram wrote the remainder faster on both platforms. The two clients were
+within 0.24 s on median recovery and each led in two of four rounds on each platform.
+Telethon recovered faster at 10 MiB. All 32 completed files matched the fixture bytes.
+See the [diagnosis and per-round results](bench/RESULTS.md#download-resumption-after-the-saved-messages-lookup-fix).
+
 ## CLI quick start
 
 ```sh

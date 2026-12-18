@@ -468,6 +468,21 @@ impl Client {
         Ok(User::from_raw(self, res.pop().unwrap()))
     }
 
+    /// Returns the reference to the logged-in user, for example for Saved Messages.
+    /// Reuses the session's cached identity when available. Use
+    /// [`Self::is_authorized`] to check the session with Telegram.
+    pub async fn get_self_peer_ref(&self) -> Result<Option<PeerRef>, InvocationError> {
+        if let Ok(Some(info)) = self.0.session.peer(PeerId::self_user()).await
+            && let Some(auth) = info.auth()
+        {
+            return Ok(Some(PeerRef {
+                id: info.id(),
+                auth,
+            }));
+        }
+        Ok(self.get_me().await?.to_ref().await)
+    }
+
     /// Fetch the *full* information about a user: bio/about, common chats count,
     /// blocked status, and more.
     ///
@@ -1085,5 +1100,41 @@ impl ParticipantPermissions {
             ParticipantPermissionsInner::Chat(_) => self.is_creator(),
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sgram_mtsender::SenderPool;
+    use sgram_session::{
+        Session,
+        storages::SqliteSession,
+        types::{PeerAuth, PeerInfo},
+    };
+
+    #[tokio::test]
+    async fn cached_self_ref_resolves_without_a_connection() {
+        let session = Arc::new(SqliteSession::open(":memory:").await.unwrap());
+        let auth = PeerAuth::from_hash(456);
+        session
+            .cache_peer(&PeerInfo::User {
+                id: 123,
+                auth: Some(auth),
+                bot: Some(false),
+                is_self: Some(true),
+            })
+            .await
+            .unwrap();
+        let SenderPool { runner, handle, .. } = SenderPool::new(session, 1);
+        drop(runner);
+
+        let peer = Client::new(handle)
+            .get_self_peer_ref()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(peer.id, PeerId::user(123));
+        assert_eq!(peer.auth, auth);
     }
 }

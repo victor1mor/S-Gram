@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `sgram-client`: new `Client::get_self_peer_ref`, which returns the logged-in user's reference
+  from the session cache when it is unambiguous, and asks Telegram otherwise. The CLI uses it for
+  `me` (Saved Messages), saving one `users.getUsers` request per run.
+- `sgram-session`: the SQLite storage no longer guesses the current user when a reused database
+  holds more than one "self" entry (for example, after logging in with another account).
+
 ## v2.0.0 — 2026-12-18
 
 Major version: the public API of `sgram-client` changed (chrono → jiff).
