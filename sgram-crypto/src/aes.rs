@@ -8,20 +8,17 @@
 
 //! [AES-Infinite Garble Extension](https://mgp25.com/blog/2015/06/21/AESIGE/) implementation.
 
-#![allow(deprecated)] // see https://github.com/RustCrypto/block-ciphers/issues/509
-
 use std::mem;
 
 use aes::Aes256;
-use aes::cipher::generic_array::GenericArray;
-use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 
 /// Encrypt the input plaintext in-place using the AES-IGE mode.
 /// The buffer length must be a multiple of 16.
 pub fn ige_encrypt(buffer: &mut [u8], key: &[u8; 32], iv: &[u8; 32]) {
     assert_eq!(buffer.len() % 16, 0);
 
-    let cipher = Aes256::new(GenericArray::from_slice(key));
+    let cipher = Aes256::new(key.into());
 
     let mut iv1: [u8; 16] = iv[0..16].try_into().unwrap();
     let mut iv2: [u8; 16] = iv[16..32].try_into().unwrap();
@@ -29,6 +26,8 @@ pub fn ige_encrypt(buffer: &mut [u8], key: &[u8; 32], iv: &[u8; 32]) {
     let mut next_iv2 = [0u8; 16];
 
     for block in buffer.chunks_mut(16) {
+        let block: &mut [u8; 16] = block.try_into().unwrap();
+
         // next iv2 = block (plaintext)
         next_iv2.copy_from_slice(block);
 
@@ -37,7 +36,7 @@ pub fn ige_encrypt(buffer: &mut [u8], key: &[u8; 32], iv: &[u8; 32]) {
             block[i] ^= iv1[i]
         }
 
-        cipher.encrypt_block(GenericArray::from_mut_slice(block));
+        cipher.encrypt_block(block.into());
 
         // block (ciphertext) XOR iv2 (previous plaintext)
         for i in 0..16 {
@@ -57,7 +56,7 @@ pub fn ige_encrypt(buffer: &mut [u8], key: &[u8; 32], iv: &[u8; 32]) {
 pub fn ige_decrypt(buffer: &mut [u8], key: &[u8; 32], iv: &[u8; 32]) {
     assert_eq!(buffer.len() % 16, 0);
 
-    let cipher = Aes256::new(GenericArray::from_slice(key));
+    let cipher = Aes256::new(key.into());
 
     let mut iv1: [u8; 16] = iv[0..16].try_into().unwrap();
     let mut iv2: [u8; 16] = iv[16..32].try_into().unwrap();
@@ -65,6 +64,8 @@ pub fn ige_decrypt(buffer: &mut [u8], key: &[u8; 32], iv: &[u8; 32]) {
     let mut next_iv1 = [0u8; 16];
 
     for block in buffer.chunks_mut(16) {
+        let block: &mut [u8; 16] = block.try_into().unwrap();
+
         // next iv1 = block (ciphertext)
         next_iv1.copy_from_slice(block);
 
@@ -73,7 +74,7 @@ pub fn ige_decrypt(buffer: &mut [u8], key: &[u8; 32], iv: &[u8; 32]) {
             block[i] ^= iv2[i]
         }
 
-        cipher.decrypt_block(GenericArray::from_mut_slice(block));
+        cipher.decrypt_block(block.into());
 
         // block (plaintext) XOR iv1 (previous ciphertext)
         for i in 0..16 {
