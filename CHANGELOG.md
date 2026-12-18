@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: new [Telegram parity matrix](docs/PARIDADE-TELEGRAM.md) (P00), in Portuguese, with pinned
+  references for each official client and the target schema, Telegram Desktop 7.5.2 (layer 237).
 - `sgram-client`: new `Client::get_self_peer_ref`, which returns the logged-in user's reference
   from the session cache when it is unambiguous, and asks Telegram otherwise. The CLI uses it for
   `me` (Saved Messages), saving one `users.getUsers` request per run.
