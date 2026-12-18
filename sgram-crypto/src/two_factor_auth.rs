@@ -117,7 +117,7 @@ pub fn check_p_and_g(p: &[u8], g: &i32) -> bool {
 fn check_p_prime_and_subgroup(p: &[u8], g: &i32) -> bool {
     let p = &BigUint::from_bytes_be(p);
 
-    if !safe_prime::check(p) {
+    if !matches!(safe_prime::check(p), Ok(true)) {
         return false;
     }
 

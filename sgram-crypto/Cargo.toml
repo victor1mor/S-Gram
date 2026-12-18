@@ -16,10 +16,9 @@ edition = "2024"
 [dependencies]
 aes = "0.9.4"
 getrandom = "0.4.4"
-# rc1 changes both the BigUint version and return type; consumers must resolve the tested API.
-glass_pumpkin = "=2.0.0-rc0"
+glass_pumpkin = "2.0.0"
 hmac = "0.13.0"
-num-bigint = "0.4.6"
+num-bigint = "0.5.1"
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 sha1 = "0.11.0"
 sha2 = "0.11.3"

@@ -4,7 +4,7 @@
 // Se algum byte mudar depois de uma troca, a criptografia do protocolo MTProto mudou.
 
 use sgram_crypto::hex::from_hex;
-use sgram_crypto::{ObfuscatedCipher, aes};
+use sgram_crypto::{ObfuscatedCipher, aes, two_factor_auth};
 
 fn padrao(n: usize, a: usize, b: usize) -> Vec<u8> {
     (0..n).map(|i| ((i * a + b) % 256) as u8).collect()
@@ -93,4 +93,30 @@ fn aes_ctr_do_transporte_ofuscado() {
              54744cf1f7a1c6b65c09803af2791f1a97fc5c04"
         )
     );
+}
+
+// Primo seguro de 2048 bits do grupo 14 do RFC 3526, com g = 2. Conferido em Python (Miller-Rabin):
+// p e (p-1)/2 sao primos e p % 8 == 7. Prova que o teste de primalidade da 2FA aceita um primo real
+// de 2048 bits (os testes unitarios so usam primos pequenos) e recusa um numero que nao e primo seguro.
+const P_RFC3526_2048: &str = concat!(
+    "ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74",
+    "020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f1437",
+    "4fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7ed",
+    "ee386bfb5a899fa5ae9f24117c4b1fe649286651ece45b3dc2007cb8a163bf05",
+    "98da48361c55d39a69163fa8fd24cf5f83655d23dca3ad961c62f356208552bb",
+    "9ed529077096966d670c354e4abc9804f1746c08ca18217c32905e462e36ce3b",
+    "e39e772c180e86039b2783a2ec07a28fb5c55df06f4c52c9de2bcbf695581718",
+    "3995497cea956ae515d2261898fa051015728e5a8aacaa68ffffffffffffffff",
+);
+
+#[test]
+fn check_p_and_g_com_primo_seguro_de_2048_bits() {
+    let p = from_hex(P_RFC3526_2048);
+    assert_eq!(p.len(), 256);
+    assert!(two_factor_auth::check_p_and_g(&p, &2));
+
+    // p - 2 e impar, mas composto (conferido em Python).
+    let mut menos_dois = p.clone();
+    *menos_dois.last_mut().unwrap() -= 2;
+    assert!(!two_factor_auth::check_p_and_g(&menos_dois, &2));
 }
