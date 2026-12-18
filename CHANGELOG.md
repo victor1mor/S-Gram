@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.0.0 — 2026-12-18
+
+Major version: the public API of `sgram-client` changed (chrono → jiff).
+
+- `sgram-client` 0.11.0: the `chrono` crate was marked unmaintained (RUSTSEC-2026-0543) and was
+  replaced by `jiff` 1.1. These now return `jiff::Timestamp` (before, `chrono::DateTime<Utc>`):
+  `Message::date`, `Message::edit_date`, `Media::creation_date`, `Participant::date` and
+  `Permissions::due`. The search filters `min_date` and `max_date` now take `&jiff::Timestamp`
+  (before, `&DateTime<FixedOffset>`).
+- Migrating: depend on `jiff` and use `Timestamp` where you used `DateTime<Utc>`. To convert,
+  `Timestamp::from_second(dt.timestamp())?`; to format, `ts.strftime("%Y-%m-%d %H:%M:%S UTC")`.
+- The `messages` command of the CLI prints dates exactly as before (`2023-11-14 22:13:20 UTC`).
+- Dependencies at their newest major versions: Rust toolchain 1.100.1 (minimum supported stays 1.95),
+  `aes` 0.9 + `ctr` 0.10, `sha1` 0.11, `sha2` 0.11 + `hmac` 0.13 + `pbkdf2` 0.13,
+  `num-bigint` 0.5 + `glass_pumpkin` 2.0.0, `getrandom` 0.4, `libsql` 0.10, `html5ever` 0.40,
+  `toml` 1.2. MTProto cryptography is proven byte-for-byte equal with recorded vectors
+  (SHA-1, SHA-256, AES-IGE, AES-256-CTR, 2FA PBKDF2) and a 2048-bit safe-prime test.
+- Internal crates without API changes: `sgram-crypto` 0.8.1, `sgram-mtproto` 0.8.1,
+  `sgram-mtsender` 0.8.3, `sgram-tl-gen` 0.8.1.
+- `cargo deny check advisories` passes with no exceptions.
+
 ## v1.2.0 — 2026-11-11
 
 - `sgram-client` 0.10.0: new `Client::download_message_media_from(message, offset, writer)` resumes a

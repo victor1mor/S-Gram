@@ -44,7 +44,7 @@ point of the download, continuing at the exact byte where it stopped.
 ## CLI quick start
 
 ```sh
-cargo install --git https://github.com/victor1mor/S-Gram --tag v1.2.0 sgram --locked
+cargo install --git https://github.com/victor1mor/S-Gram --tag v2.0.0 sgram --locked
 export TG_ID=12345
 export TG_HASH=your_api_hash
 sgram login
@@ -58,8 +58,8 @@ accepted peer format, security notes and troubleshooting.
 ## Current status
 
 Release notes are in [CHANGELOG.md](CHANGELOG.md).
-Use Rust 1.95.0 (pinned in `rust-toolchain.toml`). The supported distribution is Git, not crates.io.
-The command above pins the release tag `v1.2.0` (on `main`, with live proofs on a dedicated test
+Use Rust 1.100.1 (pinned in `rust-toolchain.toml`; the minimum supported is 1.95). The supported distribution is Git, not crates.io.
+The command above pins the release tag `v2.0.0` (on `main`, with live proofs on a dedicated test
 account: receive and reply, edit and refetch, photo and voice, channel and group download, resuming
 a download; 0 known advisories with all features).
 The repository is public: install directly from Git, as above.
