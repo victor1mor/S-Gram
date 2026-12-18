@@ -337,7 +337,7 @@ async fn run(options: Options) -> Result<()> {
                 println!(
                     "{}\t{}\t{}\t{}",
                     message.id(),
-                    message.date(),
+                    message.date().strftime("%Y-%m-%d %H:%M:%S UTC"),
                     safe_text(message.text()),
                     if message
                         .media()

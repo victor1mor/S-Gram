@@ -97,7 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         println!("ping recebido do permitido (id da mensagem: {})", m.id());
 
-        let hora = m.date().format("%H:%M:%S UTC");
+        let hora = m.date().strftime("%H:%M:%S UTC");
         let msg_pong = client
             .send_message(
                 ref_permitido,

@@ -117,7 +117,7 @@ pub fn check_p_and_g(p: &[u8], g: &i32) -> bool {
 fn check_p_prime_and_subgroup(p: &[u8], g: &i32) -> bool {
     let p = &BigUint::from_bytes_be(p);
 
-    if !safe_prime::check(p) {
+    if !matches!(safe_prime::check(p), Ok(true)) {
         return false;
     }
 
@@ -186,6 +186,21 @@ fn pad_to_256(data: &[u8]) -> [u8; 256] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // PBKDF2-HMAC-SHA512 com 100000 voltas (parte do PH2 do protocolo SRP do Telegram).
+    // Vetor calculado em Python com hashlib.pbkdf2_hmac, independente do Rust.
+    #[test]
+    fn ph2_vetor_gravado_antes_da_troca() {
+        let salt1: Vec<u8> = (1..=32).collect();
+        let salt2: Vec<u8> = (100..132).collect();
+        let esperado = crate::hex::from_hex(
+            "66809f9d8dec28538ba6fc5cc2d214af7a1e19758285f9967463b4881cd508cb",
+        );
+        assert_eq!(
+            ph2(b"correct horse battery staple", &salt1, &salt2).to_vec(),
+            esperado
+        );
+    }
 
     #[test]
     fn rejects_malformed_srp_parameters() {

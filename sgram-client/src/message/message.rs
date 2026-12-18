@@ -10,7 +10,7 @@ use std::fmt;
 #[cfg(feature = "fs")]
 use std::{io, path::Path};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sgram_mtsender::InvocationError;
 use sgram_session::types::{PeerId, PeerKind, PeerRef};
 use sgram_tl_types as tl;
@@ -329,7 +329,7 @@ impl Message {
     }
 
     /// The date when this message was produced.
-    pub fn date(&self) -> DateTime<Utc> {
+    pub fn date(&self) -> Timestamp {
         utils::date(self.date_timestamp())
     }
 
@@ -519,7 +519,7 @@ impl Message {
     }
 
     /// The date when this message was last edited.
-    pub fn edit_date(&self) -> Option<DateTime<Utc>> {
+    pub fn edit_date(&self) -> Option<Timestamp> {
         match &self.raw {
             tl::enums::Message::Empty(_) => None,
             tl::enums::Message::Message(message) => message.edit_date.map(utils::date),

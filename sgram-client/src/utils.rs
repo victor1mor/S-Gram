@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::thread;
 use std::time::SystemTime;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sgram_tl_types as tl;
 
 // This atomic isn't for anything critical, just to generate unique IDs without locks.
@@ -41,8 +41,8 @@ pub(crate) fn generate_random_ids(n: usize) -> Vec<i64> {
     (0..n).map(|_| generate_random_id()).collect()
 }
 
-pub(crate) fn date(date: i32) -> DateTime<Utc> {
-    DateTime::<Utc>::from_timestamp(date as i64, 0).expect("date out of range")
+pub(crate) fn date(date: i32) -> Timestamp {
+    Timestamp::from_second(date as i64).expect("date out of range")
 }
 
 pub(crate) fn extract_password_parameters(
@@ -61,5 +61,21 @@ pub(crate) fn peer_from_message(message: &tl::enums::Message) -> Option<tl::enum
         tl::enums::Message::Empty(message) => message.peer_id.clone(),
         tl::enums::Message::Message(message) => Some(message.peer_id.clone()),
         tl::enums::Message::Service(message) => Some(message.peer_id.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::date;
+
+    // O comando `messages` do CLI imprime a data neste formato (era o Display do chrono::DateTime<Utc>).
+    #[test]
+    fn data_mantem_o_formato_impresso_pelo_cli() {
+        assert_eq!(
+            date(1_700_000_000)
+                .strftime("%Y-%m-%d %H:%M:%S UTC")
+                .to_string(),
+            "2023-11-14 22:13:20 UTC"
+        );
     }
 }

@@ -422,6 +422,7 @@ impl Client {
     /// # Ok(())
     /// # }
     /// ```
+    #[allow(clippy::result_large_err)]
     pub async fn sign_in(&self, token: &LoginToken, code: &str) -> Result<User, SignInError> {
         match self
             .invoke(&tl::functions::auth::SignIn {
@@ -499,6 +500,7 @@ impl Client {
     /// # Ok(())
     /// # }
     /// ```
+    #[allow(clippy::result_large_err)]
     pub async fn check_password(
         &self,
         password_token: PasswordToken,

@@ -63,7 +63,7 @@ async fn async_main() -> Result<()> {
                 // Note: this `prompt` method will echo the password in the console.
                 //       Real code might want to use a better way to handle this.
                 let hint = password_token.hint().unwrap_or("None");
-                let prompt_message = format!("Enter the password (hint {}): ", &hint);
+                let prompt_message = format!("Enter the password (hint {}): ", hint);
                 let password = prompt(prompt_message.as_str())?;
 
                 client
