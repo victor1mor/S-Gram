@@ -64,9 +64,11 @@ impl Peer {
         use tl::enums::Chat as C;
 
         match chat {
-            C::Empty(_) | C::Chat(_) | C::Forbidden(_) => {
-                Self::Group(Group::from_raw(client, chat))
-            }
+            C::Empty(_)
+            | C::Chat(_)
+            | C::Forbidden(_)
+            | C::Community(_)
+            | C::CommunityForbidden(_) => Self::Group(Group::from_raw(client, chat)),
             C::Channel(ref channel) => {
                 if channel.broadcast {
                     Self::Channel(Channel::from_raw(client, chat))

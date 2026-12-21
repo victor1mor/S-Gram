@@ -127,6 +127,8 @@ impl Photo {
         Self {
             raw: tl::types::MessageMediaPhoto {
                 spoiler: false,
+                live_photo: false,
+                video: None,
                 photo: Some(photo),
                 ttl_seconds: None,
             },
@@ -145,6 +147,8 @@ impl Photo {
 
         tl::types::InputMediaPhoto {
             spoiler: false,
+            live_photo: false,
+            video: None,
             id: match self.raw.photo {
                 Some(Photo::Photo(ref photo)) => InputPhoto {
                     id: photo.id,
@@ -541,7 +545,7 @@ impl Poll {
                 tl::enums::Poll::Poll(poll) => poll,
             },
             raw_results: match poll.results {
-                tl::enums::PollResults::Results(results) => results,
+                tl::enums::PollResults::Results(results) => *results,
             },
         }
     }
@@ -549,6 +553,8 @@ impl Poll {
     pub fn to_raw_input_media(&self) -> tl::types::InputMediaPoll {
         tl::types::InputMediaPoll {
             poll: sgram_tl_types::enums::Poll::Poll(self.raw.clone()),
+            attached_media: None,
+            solution_media: None,
             correct_answers: None,
             solution: None,
             solution_entities: None,
@@ -572,8 +578,9 @@ impl Poll {
 
     /// Returns an iterator over the poll answer options.
     pub fn iter_answers(&self) -> impl Iterator<Item = &tl::types::PollAnswer> {
-        self.raw.answers.iter().map(|answer| match answer {
-            tl::enums::PollAnswer::Answer(answer) => answer,
+        self.raw.answers.iter().filter_map(|answer| match answer {
+            tl::enums::PollAnswer::Answer(answer) => Some(answer),
+            tl::enums::PollAnswer::InputPollAnswer(_) => None,
         })
     }
 
@@ -804,14 +811,14 @@ impl Media {
             M::Game(_) => None,
             M::Invoice(_) => None,
             M::GeoLive(geolive) => Some(Self::GeoLive(GeoLive::from_raw_media(geolive))),
-            M::Poll(poll) => Some(Self::Poll(Poll::from_raw_media(poll))),
+            M::Poll(poll) => Some(Self::Poll(Poll::from_raw_media(*poll))),
             M::Dice(dice) => Some(Self::Dice(Dice::from_raw_media(dice))),
             M::Story(_) => None,
             M::Giveaway(_) => None,
             M::GiveawayResults(_) => None,
             M::PaidMedia(_) => None,
             M::ToDo(_) => None,
-            M::VideoStream(_) => None,
+            M::VideoStream(_) | M::Widget(_) => None,
         }
     }
 

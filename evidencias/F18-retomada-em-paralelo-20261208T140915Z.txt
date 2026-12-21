@@ -1,0 +1,85 @@
+F18 — Busca paralela e gravação em ordem na retomada
+2026-12-08. Código da candidata de manutenção 1.2.1 (anterior à v2.0.0).
+S-Gram 1.2.1 candidata e Telethon 1.46.0 com cryptg 0.6.1.
+Foram reutilizadas as duas sessões dedicadas, cada cliente com a sua, e os documentos de 10 e 100 MiB já usados na F17.
+Windows e WSL2 rodaram em sequência. Quatro pares por tamanho, ordem alternada, checkpoints duráveis de 5 e 50 MiB.
+Cada retomada gravou o sufixo em blocos de 512 KiB e conferiu o arquivo inteiro byte a byte, depois da cronometragem.
+
+O que mudou
+A retomada de documentos de tamanho conhecido com mais de um bloco restante tem até quatro requisições simultâneas e grava pela ordem do offset.
+O tamanho de cada bloco é validado antes da gravação, com sondagem de EOF quando o último bloco está alinhado.
+Se a referência vencer, os resultados pendentes são descartados antes da renovação. O processamento recomeça no primeiro byte ainda não gravado.
+
+Comandos de teste focalizado, compilação e medições
+cargo fmt --all — saída 0, 0 testes.
+cargo test --offline --locked -p sgram-client client::files::transfer_tests — saída 0; 12 passaram, 0 falharam, 0 ignorados. Inclui respostas fora de ordem, blocos curtos, excesso no EOF e casos simulados de renovação.
+cargo build --release --locked -p sgram --bin sgram --example medir_download — saída 0, 0 testes; build final do Windows em 44.83 s.
+wsl -d Ubuntu-24.04 -- /bin/bash ./target/benchmark-live/prepare-wsl-f18.sh — saída 0, 0 testes; build de 37.83 s com a mesma fonte no ext4.
+& ./target/benchmark-live/run-resume.ps1 -Platform windows — saída 0; 4 checkpoints e 16 retomadas verificadas. Arquivo bruto local resume-windows-20261208T135821Z.jsonl.
+& ./target/benchmark-live/run-resume.ps1 -Platform wsl — saída 0; 4 checkpoints e 16 retomadas verificadas. Arquivo bruto local resume-wsl-20261208T140241Z.jsonl.
+& ./target/benchmark-live/verify-f16.ps1 -Platform windows — saída 0; um download pela CLI sgram download me conferido byte a byte e uma checagem de autenticação do Telethon. As duas sessões seguiram autorizadas.
+wsl -d Ubuntu-24.04 -- /usr/bin/findmnt -rn -o TARGET — saída 0, 0 testes; nenhuma montagem temporária de sessão remanescente.
+
+| Platform | File / checkpoint | S-Gram remainder | Telethon remainder | S-Gram recovery | Telethon recovery | Faster recovery |
+|---|---|---:|---:|---:|---:|---|
+| Windows 11 | 10 MiB / 5 MiB | 1.65 s | 3.32 s | 2.71 s | 4.65 s | S-Gram 1.72× |
+| Windows 11 | 100 MiB / 50 MiB | 7.35 s | 23.11 s | 8.59 s | 24.39 s | S-Gram 2.84× |
+| Ubuntu 24.04 (WSL2) | 10 MiB / 5 MiB | 1.94 s | 3.61 s | 3.34 s | 4.98 s | S-Gram 1.49× |
+| Ubuntu 24.04 (WSL2) | 100 MiB / 50 MiB | 10.55 s | 28.17 s | 11.81 s | 29.37 s | S-Gram 2.49× |
+
+| Platform | File | S-Gram remainder before (s) | S-Gram remainder after (s) | S-Gram recovery before (s) | S-Gram recovery after (s) | S-Gram recovery rounds won |
+|---|---|---:|---:|---:|---:|---:|
+| Windows 11 | 10 MiB | 3.45 | 1.65 | 4.58 | 2.71 | 4/4 |
+| Windows 11 | 100 MiB | 26.84 | 7.35 | 28.00 | 8.59 | 4/4 |
+| Ubuntu 24.04 (WSL2) | 10 MiB | 3.54 | 1.94 | 5.12 | 3.34 | 4/4 |
+| Ubuntu 24.04 (WSL2) | 100 MiB | 26.71 | 10.55 | 27.81 | 11.81 | 4/4 |
+
+### Windows 11
+
+Started at 2026-12-08T13:58:22.663103+00:00. `Windows-11-10.0.26300-SP0`, AMD64, Python 3.14.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 1.560 | 2.538 | 3.510 | 4.936 |
+| 10 MiB | 2 | 1.933 | 2.993 | 3.135 | 4.370 |
+| 10 MiB | 3 | 1.553 | 2.600 | 3.622 | 5.246 |
+| 10 MiB | 4 | 1.750 | 2.814 | 2.970 | 4.226 |
+| 100 MiB | 1 | 12.246 | 13.451 | 22.855 | 24.079 |
+| 100 MiB | 2 | 6.477 | 7.472 | 22.699 | 24.115 |
+| 100 MiB | 3 | 7.561 | 8.761 | 23.367 | 24.664 |
+| 100 MiB | 4 | 7.132 | 8.426 | 23.413 | 24.784 |
+
+### Ubuntu 24.04 (WSL2)
+
+Started at 2026-12-08T14:02:42.126666+00:00. `Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39`, x86_64, Python 3.12.3.
+
+| File | Round | S-Gram remainder (s) | S-Gram recovery (s) | Telethon remainder (s) | Telethon recovery (s) |
+|---|---:|---:|---:|---:|---:|
+| 10 MiB | 1 | 1.989 | 3.230 | 3.137 | 4.366 |
+| 10 MiB | 2 | 2.199 | 3.775 | 3.824 | 5.248 |
+| 10 MiB | 3 | 1.894 | 3.458 | 3.903 | 5.342 |
+| 10 MiB | 4 | 1.892 | 3.094 | 3.396 | 4.717 |
+| 100 MiB | 1 | 10.657 | 11.907 | 31.117 | 32.332 |
+| 100 MiB | 2 | 10.452 | 11.708 | 30.531 | 31.749 |
+| 100 MiB | 3 | 10.980 | 12.251 | 25.807 | 26.984 |
+| 100 MiB | 4 | 9.075 | 10.253 | 25.222 | 26.366 |
+
+Escopo da prova
+O S-Gram venceu as 16 rodadas pareadas de recuperação. A vantagem nas medianas foi de 1,49× a 2,84×. A rodada cobriu a parada controlada com checkpoint e um novo processo. Expiração de referência no servidor, cortes físicos de rede e outras plataformas ficaram fora da medição.
+
+Verificações completas no Windows, com CARGO_PROFILE_DEV_DEBUG=0 e CARGO_BUILD_JOBS=6
+cargo fmt --all -- --check — saída 0, 0 testes.
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings — saída 0, 0 testes.
+cargo test --workspace --all-features --locked — saída 0; 308 passaram, 0 falharam e 19 ignorados.
+cargo doc --workspace --all-features --no-deps --locked — saída 0, 0 testes; RUSTDOCFLAGS=-D warnings.
+cargo deny --locked --all-features check advisories — saída 0, 0 testes; advisories ok.
+cargo deny --locked --all-features --exclude-dev check licenses — saída 0, 0 testes; licenses ok.
+cargo audit --db target/advisory-db-f18-20261208T140720Z — saída 0, 0 testes; 1629 registros na base, 244 dependências verificadas.
+git diff --check — saída 0, 0 testes.
+Ordem, checkpoints, bytes, contagens e medianas foram conferidos nos JSONL das duas séries.
+
+Nota da reaplicação sobre a v2.0.0 (2026-12-18)
+A medição acima foi feita na candidata 1.2.1. Na v2.0.0 o arquivo `files.rs` era igual ao da
+base medida, e a mudança entrou sem adaptação. Os testes
+`buffered_chunks_finish_out_of_order_but_yield_by_offset` e
+`buffered_chunks_reject_short_blocks_and_data_after_the_declared_end` passam no ramo reaplicado.

@@ -108,6 +108,8 @@ impl InputMedia {
         self.media = Some(
             (tl::types::InputMediaUploadedPhoto {
                 spoiler: false,
+                live_photo: false,
+                video: None,
                 file: file.raw,
                 stickers: None,
                 ttl_seconds: self.media_ttl,

@@ -6,12 +6,14 @@
 // option. This file may not be copied, modified, or distributed
 // except according to those terms.
 
+use std::future::Future;
 use std::mem;
 #[cfg(feature = "fs")]
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
 
-use futures_util::stream::{FuturesUnordered, StreamExt as _};
+use futures_util::stream::{self, FuturesUnordered, Stream, StreamExt as _};
 use sgram_mtsender::InvocationError;
 use sgram_tl_types as tl;
 #[cfg(feature = "fs")]
@@ -242,6 +244,7 @@ impl Client {
 
     /// Baixa a mídia da mensagem a partir de `offset` bytes. `offset` tem de ser múltiplo de
     /// `MAX_CHUNK_SIZE` (512 KiB). Devolve quantos bytes foram escritos no `writer`.
+    /// Para documentos de tamanho conhecido, pode buscar blocos em paralelo e gravá-los em ordem.
     /// Se a referência vencer em qualquer ponto, busca a mensagem de novo e retoma o download
     /// do mesmo documento de onde parou, com até três renovações por chamada.
     pub async fn download_message_media_from<W: tokio::io::AsyncWrite + Unpin>(
@@ -604,6 +607,9 @@ async fn download_resuming<S: ChunkSource, W: tokio::io::AsyncWrite + Unpin>(
                     refresh = true;
                     break;
                 }
+                Err(InvocationError::Io(err)) if err.kind() == io::ErrorKind::InvalidData => {
+                    return Err(err);
+                }
                 Err(err) => return Err(io::Error::other(err)),
             }
         }
@@ -621,29 +627,86 @@ async fn download_resuming<S: ChunkSource, W: tokio::io::AsyncWrite + Unpin>(
     }
 }
 
+type DownloadChunk = Result<Option<Vec<u8>>, InvocationError>;
+
+enum MessageDownload {
+    Sequential(DownloadIter),
+    Buffered(Pin<Box<dyn Stream<Item = DownloadChunk> + Send>>),
+}
+
+fn ordered_document_chunks<F, B>(
+    offset: u64,
+    total: u64,
+    mut fetch: F,
+) -> impl Stream<Item = DownloadChunk>
+where
+    F: FnMut(u64) -> B,
+    B: Future<Output = DownloadChunk>,
+{
+    // Include the end-of-file request when the file ends on a full chunk.
+    stream::iter((offset..=total).step_by(MAX_CHUNK_SIZE as usize))
+        .map(move |position| {
+            let response = fetch(position);
+            async move {
+                let chunk = response.await?;
+                let expected = (total - position).min(MAX_CHUNK_SIZE as u64);
+                let len = chunk.as_ref().map_or(0, Vec::len);
+                checked_download_size(0, len, Some(expected), true).map_err(InvocationError::Io)?;
+                Ok(chunk)
+            }
+        })
+        // At most four requests in flight per download; results are yielded in offset order.
+        .buffered(4)
+}
+
 /// The real source: the media of a message, downloaded with [`Client::iter_download`].
 struct MessageMediaSource<'a> {
     client: &'a Client,
     message: &'a mut crate::message::Message,
     media: Media,
-    download: Option<DownloadIter>,
+    download: Option<MessageDownload>,
 }
 
 impl ChunkSource for MessageMediaSource<'_> {
     fn restart(&mut self, byte_offset: u64) -> Result<(), io::Error> {
         let skip = chunks_to_skip(byte_offset)?;
-        self.download = Some(self.client.iter_download(&self.media).skip_chunks(skip));
+        self.download = Some(
+            if let Media::Document(document) = &self.media
+                && let Some(total) = document.size().map(|size| size as u64)
+                && total.saturating_sub(byte_offset) > MAX_CHUNK_SIZE as u64
+            {
+                let client = self.client.clone();
+                let document = document.clone();
+                let stream = ordered_document_chunks(byte_offset, total, move |position| {
+                    let mut download = client.iter_download(&document);
+                    async move {
+                        let skip = chunks_to_skip(position).map_err(InvocationError::Io)?;
+                        download = download.skip_chunks(skip);
+                        download.next().await
+                    }
+                });
+                MessageDownload::Buffered(Box::pin(stream))
+            } else {
+                MessageDownload::Sequential(
+                    self.client.iter_download(&self.media).skip_chunks(skip),
+                )
+            },
+        );
         Ok(())
     }
 
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, InvocationError> {
+    async fn next_chunk(&mut self) -> DownloadChunk {
         match self.download.as_mut() {
-            Some(download) => download.next().await,
+            Some(MessageDownload::Sequential(download)) => download.next().await,
+            Some(MessageDownload::Buffered(download)) => {
+                download.next().await.transpose().map(Option::flatten)
+            }
             None => Ok(None),
         }
     }
 
     async fn refresh(&mut self) -> Result<(), io::Error> {
+        self.download = None;
         self.message.refetch().await.map_err(io::Error::other)?;
         let fresh = self
             .message
@@ -806,6 +869,45 @@ mod transfer_tests {
             .build()
             .unwrap()
             .block_on(future)
+    }
+
+    #[test]
+    fn buffered_chunks_finish_out_of_order_but_yield_by_offset() {
+        let block = MAX_CHUNK_SIZE as u64;
+        let finished = std::cell::RefCell::new(Vec::new());
+        let results = run(ordered_document_chunks(block, 3 * block, |offset| {
+            let finished = &finished;
+            async move {
+                if offset == block {
+                    tokio::task::yield_now().await;
+                }
+                finished.borrow_mut().push(offset);
+                Ok((offset < 3 * block).then(|| vec![(offset / block) as u8; block as usize]))
+            }
+        })
+        .collect::<Vec<_>>());
+        assert_ne!(finished.borrow().first().copied(), Some(block));
+        let mut results = results.into_iter().map(Result::unwrap);
+        assert_eq!(results.next().flatten(), Some(vec![1; block as usize]));
+        assert_eq!(results.next().flatten(), Some(vec![2; block as usize]));
+        assert_eq!(results.next(), Some(None));
+        assert!(results.next().is_none());
+    }
+
+    #[test]
+    fn buffered_chunks_reject_short_blocks_and_data_after_the_declared_end() {
+        let block = MAX_CHUNK_SIZE as u64;
+        for start in [0, block] {
+            let results =
+                run(
+                    ordered_document_chunks(start, block, |_| async { Ok(Some(vec![0])) })
+                        .collect::<Vec<_>>(),
+                );
+            assert!(matches!(
+                results.first(),
+                Some(Err(InvocationError::Io(error))) if error.kind() == io::ErrorKind::InvalidData
+            ));
+        }
     }
 
     #[test]

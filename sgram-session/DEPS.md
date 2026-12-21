@@ -23,6 +23,10 @@ Used to test that this file lists all dependencies from `Cargo.toml`.
 
 SQLite-based session storage.
 
+## windows-sys
+
+Windows-only bindings for checking the owner and access rules of SQLite session paths.
+
 ## serde
 
 _Optional._ Enables serialization and deserialization of configuration and session-related types

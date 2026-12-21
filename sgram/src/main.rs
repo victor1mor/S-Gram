@@ -204,10 +204,8 @@ async fn require_authorized(client: &Client) -> Result<()> {
 async fn resolve_peer(client: &Client, spec: &str) -> Result<PeerRef> {
     if spec == "me" {
         return client
-            .get_me()
+            .get_self_peer_ref()
             .await?
-            .to_ref()
-            .await
             .ok_or_else(|| invalid("Saved Messages peer is unavailable"));
     }
     if let Some(username) = spec.strip_prefix('@') {

@@ -1,6 +1,10 @@
 use std::io;
 use std::path::Path;
 
+#[cfg(windows)]
+#[allow(unsafe_code)] // Win32 calls are confined to the ACL adapter.
+mod windows;
+
 // Protect the directory too: SQLite sidecars and temporary files inherit its permissions.
 pub(super) fn prepare(path: &Path) -> io::Result<()> {
     let absolute = std::path::absolute(path)?;
@@ -52,29 +56,7 @@ pub(super) fn prepare(path: &Path) -> io::Result<()> {
         }
     }
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let shell = std::env::var_os("SystemRoot")
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| io::Error::other("SystemRoot is unavailable"))?
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let result = std::process::Command::new(shell)
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                include_str!("private_path.ps1"),
-            ])
-            .env("SGRAM_PRIVATE_PATH", &absolute)
-            .creation_flags(0x08000000)
-            .output()?;
-        if !result.status.success() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "session requires a private directory and file; use the default location or restrict the explicit path ACL",
-            ));
-        }
-    }
+    windows::prepare(&absolute, parent)?;
     #[cfg(not(any(unix, windows)))]
     return Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -101,6 +83,29 @@ mod tests {
         prepare(&file).unwrap();
         prepare(&file).unwrap();
         assert!(file.is_file());
+        #[cfg(windows)]
+        {
+            let acl = |path: &Path, args: &[&str]| {
+                let status = std::process::Command::new("icacls.exe")
+                    .arg(path)
+                    .args(args)
+                    .output()
+                    .unwrap();
+                assert!(status.status.success(), "{:?}", status);
+            };
+            acl(&file, &["/grant", "*S-1-1-0:(R)"]);
+            assert_eq!(
+                prepare(&file).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            acl(&file, &["/remove:g", "*S-1-1-0"]);
+            prepare(&file).unwrap();
+            acl(&root, &["/grant", "*S-1-1-0:(RX)"]);
+            assert_eq!(
+                prepare(&file).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+        }
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(root).unwrap();
         #[cfg(unix)]

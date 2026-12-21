@@ -116,9 +116,13 @@ impl ParticipantIter {
 
                 let chat = match full.full_chat {
                     tl::enums::ChatFull::Full(chat) => chat,
-                    tl::enums::ChatFull::ChannelFull(_) => panic!(
-                        "API returned ChannelFull even though messages::GetFullChat was used"
-                    ),
+                    tl::enums::ChatFull::ChannelFull(_) | tl::enums::ChatFull::CommunityFull(_) => {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "expected a small-group chat from messages.getFullChat",
+                        )
+                        .into());
+                    }
                 };
 
                 // Don't actually care for the chats, just the users.
@@ -377,23 +381,34 @@ impl ProfilePhotoIter {
     }
 }
 
-fn updates_to_chat(client: &Client, id: Option<i64>, updates: tl::enums::Updates) -> Option<Peer> {
-    use tl::enums::Updates;
+fn joined_chat(
+    client: &Client,
+    id: Option<i64>,
+    result: tl::enums::messages::ChatInviteJoinResult,
+) -> Result<Option<Peer>, InvocationError> {
+    use tl::enums::{Updates, messages::ChatInviteJoinResult};
 
-    let chats = match updates {
+    let ChatInviteJoinResult::Ok(result) = result else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "joining this chat requires a WebView verification",
+        )
+        .into());
+    };
+
+    let chats = match result.updates {
         Updates::Combined(updates) => Some(updates.chats),
         Updates::Updates(updates) => Some(updates.chats),
         _ => None,
     };
 
-    match chats {
-        Some(chats) => match id {
-            Some(id) => chats.into_iter().find(|chat| chat.id() == id),
-            None => chats.into_iter().next(),
-        },
-        None => None,
-    }
-    .map(|chat| Peer::from_raw(client, chat))
+    Ok(chats
+        .and_then(|chats| {
+            chats
+                .into_iter()
+                .find(|chat| id.is_none_or(|id| chat.id() == id))
+        })
+        .map(|chat| Peer::from_raw(client, chat)))
 }
 
 /// Method implementations related to dealing with peers.
@@ -466,6 +481,21 @@ impl Client {
         }
 
         Ok(User::from_raw(self, res.pop().unwrap()))
+    }
+
+    /// Returns the reference to the logged-in user, for example for Saved Messages.
+    /// Reuses the session's cached identity when available. Use
+    /// [`Self::is_authorized`] to check the session with Telegram.
+    pub async fn get_self_peer_ref(&self) -> Result<Option<PeerRef>, InvocationError> {
+        if let Ok(Some(info)) = self.0.session.peer(PeerId::self_user()).await
+            && let Some(auth) = info.auth()
+        {
+            return Ok(Some(PeerRef {
+                id: info.id(),
+                auth,
+            }));
+        }
+        Ok(self.get_me().await?.to_ref().await)
     }
 
     /// Fetch the *full* information about a user: bio/about, common chats count,
@@ -881,12 +911,12 @@ impl Client {
         invite_link: &str,
     ) -> Result<Option<Peer>, InvocationError> {
         match Self::parse_invite_link(invite_link) {
-            Some(hash) => Ok(updates_to_chat(
+            Some(hash) => joined_chat(
                 self,
                 None,
                 self.invoke(&tl::functions::messages::ImportChatInvite { hash })
                     .await?,
-            )),
+            ),
             None => Err(InvocationError::Rpc(RpcError {
                 code: 400,
                 name: "INVITE_HASH_INVALID".to_string(),
@@ -910,12 +940,15 @@ impl Client {
     ) -> Result<Option<Peer>, InvocationError> {
         let chat: PeerRef = chat.into();
         let channel = chat.into();
-        Ok(updates_to_chat(
+        joined_chat(
             self,
             Some(chat.id.bare_id()),
-            self.invoke(&tl::functions::channels::JoinChannel { channel })
-                .await?,
-        ))
+            self.invoke(&tl::functions::channels::JoinChannel {
+                for_news: false,
+                channel,
+            })
+            .await?,
+        )
     }
 
     /// Send a message action (such as typing, uploading photo, or viewing an emoji interaction)
@@ -1085,5 +1118,41 @@ impl ParticipantPermissions {
             ParticipantPermissionsInner::Chat(_) => self.is_creator(),
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sgram_mtsender::SenderPool;
+    use sgram_session::{
+        Session,
+        storages::SqliteSession,
+        types::{PeerAuth, PeerInfo},
+    };
+
+    #[tokio::test]
+    async fn cached_self_ref_resolves_without_a_connection() {
+        let session = Arc::new(SqliteSession::open(":memory:").await.unwrap());
+        let auth = PeerAuth::from_hash(456);
+        session
+            .cache_peer(&PeerInfo::User {
+                id: 123,
+                auth: Some(auth),
+                bot: Some(false),
+                is_self: Some(true),
+            })
+            .await
+            .unwrap();
+        let SenderPool { runner, handle, .. } = SenderPool::new(session, 1);
+        drop(runner);
+
+        let peer = Client::new(handle)
+            .get_self_peer_ref()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(peer.id, PeerId::user(123));
+        assert_eq!(peer.auth, auth);
     }
 }

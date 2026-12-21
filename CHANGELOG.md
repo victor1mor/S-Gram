@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- Update the Telegram API schema to layer 237 from Telegram Desktop 7.5.2. The schema matches the
+  pinned upstream file declaration by declaration (1793 constructors, 913 methods).
+- Raw inline buttons now use `KeyboardInlineButton` and `InlineButtonType`. Raw join results
+  use `messages.ChatInviteJoinResult` with `Ok` and `WebView` variants. High-level button
+  builders and chat-join method signatures stay compatible.
+- Raw poll types use boxing for recursive fields. High-level media and poll accessors
+  retain their existing signatures. Communities are mapped to channel peers.
+- Docs: new [Telegram parity matrix](docs/PARIDADE-TELEGRAM.md) (P00), in Portuguese, with pinned
+  references for each official client and the target schema, Telegram Desktop 7.5.2 (layer 237).
+- `sgram-client`: new `Client::get_self_peer_ref`, which returns the logged-in user's reference
+  from the session cache when it is unambiguous, and asks Telegram otherwise. The CLI uses it for
+  `me` (Saved Messages), saving one `users.getUsers` request per run.
+- `sgram-session`: the SQLite storage no longer guesses the current user when a reused database
+  holds more than one "self" entry (for example, after logging in with another account).
+- `sgram-session`: on Windows, opening an existing session checks the owner and access rules of
+  the file and its directory with Win32 calls instead of starting PowerShell (median open time
+  877.66 ms → 7.58 ms in the benchmark). New session paths still use the PowerShell provisioning.
+- `sgram-client`: `download_message_media_from` (and `download_message_media_to`) fetch up to four
+  512 KiB blocks at a time for documents of known size, and still write them in file order. Each
+  block's length is checked; an expired file reference drops pending blocks and resumes at the
+  first unwritten byte. Resuming a 100 MiB download from 50 MiB was 2.5–2.8× faster than Telethon.
+
 ## v2.0.0 — 2026-12-18
 
 Major version: the public API of `sgram-client` changed (chrono → jiff).

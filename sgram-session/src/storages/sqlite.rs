@@ -337,12 +337,19 @@ impl Session for SqliteSession {
                 };
 
                 Ok(if peer.kind() == PeerKind::UserSelf {
-                    db.fetch_one(
-                        "SELECT * FROM peer_info WHERE subtype & :type LIMIT 1",
-                        named_params! {":type": PeerSubtype::UserSelf as i64},
-                        map_row,
-                    )
-                    .await?
+                    // A reused database can retain the previous account after a new login.
+                    let mut candidates = db
+                        .fetch_all(
+                            "SELECT * FROM peer_info WHERE subtype & :type LIMIT 2",
+                            named_params! {":type": PeerSubtype::UserSelf as i64},
+                            map_row,
+                        )
+                        .await?;
+                    if candidates.len() == 1 {
+                        candidates.pop()
+                    } else {
+                        None
+                    }
                 } else {
                     db.fetch_one(
                         "SELECT * FROM peer_info WHERE peer_id = :peer_id LIMIT 1",
@@ -631,6 +638,19 @@ mod tests {
             Some(peer.clone())
         );
         assert_eq!(session.peer(PeerId::user(1)).await.unwrap(), Some(peer));
+
+        let other_account = PeerInfo::User {
+            id: 2,
+            auth: Some(PeerAuth::from_hash(2)),
+            bot: Some(false),
+            is_self: Some(true),
+        };
+        session.cache_peer(&other_account).await.unwrap();
+        assert_eq!(session.peer(PeerId::self_user()).await.unwrap(), None);
+        assert_eq!(
+            session.peer(PeerId::user(2)).await.unwrap(),
+            Some(other_account)
+        );
 
         assert_eq!(session.peer(PeerId::channel(1)).await.unwrap(), None);
         let peer = PeerInfo::Channel {

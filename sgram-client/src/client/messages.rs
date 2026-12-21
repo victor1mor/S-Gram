@@ -418,6 +418,7 @@ impl GlobalSearchIter {
                 broadcasts_only: false,
                 groups_only: false,
                 users_only: false,
+                community: None,
             },
         )
     }
@@ -657,6 +658,8 @@ impl Client {
                         quote_offset: None,
                         monoforum_peer_id: None,
                         todo_item_id: None,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -695,6 +698,8 @@ impl Client {
                         quote_offset: None,
                         monoforum_peer_id: None,
                         todo_item_id: None,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -713,6 +718,7 @@ impl Client {
                 allow_paid_floodskip: false,
                 allow_paid_stars: None,
                 suggested_post: None,
+                rich_message: None,
             })
             .await
         }?;
@@ -855,6 +861,8 @@ impl Client {
                         quote_offset: None,
                         monoforum_peer_id: None,
                         todo_item_id: None,
+                        poll_option: None,
+                        quote_rich: None,
                     }
                     .into()
                 }),
@@ -910,6 +918,7 @@ impl Client {
             schedule_date: new_message.schedule_date,
             schedule_repeat_period: None,
             quick_reply_shortcut_id: None,
+            rich_message: None,
         })
         .await?;
 
@@ -1076,6 +1085,7 @@ impl Client {
             with_my_score: false,
             drop_author: false,
             drop_media_captions: false,
+            from_ephemeral: false,
             from_peer: source.into().into(),
             id: message_ids.to_vec(),
             random_id: generate_random_ids(message_ids.len()),

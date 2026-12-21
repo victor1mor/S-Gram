@@ -302,6 +302,7 @@ mod tests {
                 peer: tl::enums::Peer::Channel(tl::types::PeerChannel { channel_id }),
                 kicked_by: 999,
                 date: 100000,
+                rank: None,
                 banned_rights: tl::enums::ChatBannedRights::Rights(tl::types::ChatBannedRights {
                     view_messages: true,
                     send_messages: true,
@@ -323,6 +324,9 @@ mod tests {
                     send_voices: true,
                     send_docs: true,
                     send_plain: true,
+                    edit_rank: true,
+                    send_reactions: true,
+                    manage_linked_peers: true,
                     until_date: 0,
                 }),
             });
@@ -342,6 +346,7 @@ mod tests {
                 peer: tl::enums::Peer::Channel(tl::types::PeerChannel { channel_id: 99999 }),
                 kicked_by: 999,
                 date: 100000,
+                rank: None,
                 banned_rights: tl::enums::ChatBannedRights::Rights(tl::types::ChatBannedRights {
                     view_messages: true,
                     send_messages: true,
@@ -363,6 +368,9 @@ mod tests {
                     send_voices: true,
                     send_docs: true,
                     send_plain: true,
+                    edit_rank: true,
+                    send_reactions: true,
+                    manage_linked_peers: true,
                     until_date: 0,
                 }),
             });
